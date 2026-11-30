@@ -117,6 +117,15 @@ Every stage is idempotent: it skips when its output exists and its inputs are un
 `transcribe` and `split-take` call Whisper through a Susurro gateway; they read the key
 from the environment (see `.claude/rules/security.md`). Everything else runs offline.
 
+### Calls and video calls (`/llamada`)
+
+The same checkout listens to a live call. The `llamada` skill (`.claude/skills/llamada/SKILL.md`)
+reads Google Meet or Teams live captions from a debug Chrome, shows each sentence as it closes,
+and when someone asks you a question it hands you one short line to say. The caption readers
+live in [susurro](https://github.com/BernardUriza/susurro) (`escucha/meet_captions.mjs`, plain
+Node, no install); clone it next to this repo. For a call app without captions, `audiotee/`
+records the Mac's system audio to transcribe afterwards: ask the other side first.
+
 ### recorder (web app)
 
 Requires Node 18+.
