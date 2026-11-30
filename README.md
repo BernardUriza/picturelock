@@ -4,14 +4,76 @@ Picture-locked video pipeline: lock the visuals first, add the voice second, let
 CLI mix, master and caption the result. Everything talks through files on disk, so
 an agent can drive the whole line end to end.
 
-Agents read [`AGENTS.md`](AGENTS.md) (the layer spec) and, for Claude,
-[`CLAUDE.md`](CLAUDE.md) (the working agreement). Humans who just want a video
+Agents start at [the section for coding agents](#if-you-are-a-coding-agent-on-a-fresh-clone) below,
+then read [`AGENTS.md`](AGENTS.md) (the layer spec) and, for Claude, [`CLAUDE.md`](CLAUDE.md) (the
+working agreement). Humans who just want a video
 follow [`GUIDE.md`](GUIDE.md).
 
 This is the tooling behind two YouTube channels: **PlusvalíaLeaks** (sourced satire
 about real estate, water and housing in Mexico) and **Programación Aumentada**
 (Claude Code tutorials). Their content (research files, scripts, shot lists,
 descriptions) is not part of this repository; only the tools that render it are.
+
+## If you are a coding agent on a fresh clone
+
+Read this before anything else; it saves you from the three wrong turns a new session takes.
+
+**What is and is not in this repository.** The tools are here. The content of the author's
+channels is not: there are no `shots/<id>.json`, no scripts, no research files, no voice
+bundles, no image gallery. `CLAUDE.md`, the hooks and the `satirical-tiktok` skill mention
+`corpus/`, `editorial/`, `picturelock/VIDEOS.md` and `.claude/rules/private/`: those are the
+author's private layer, absent on your machine, and you do not need them. When a hook or a
+skill step asks for one of them, the person you work for either has their own equivalent or
+that step does not apply to them: say which, do not invent the file.
+
+**First five minutes.** Check, in this order, and report what is missing instead of working around it:
+
+```bash
+ffmpeg -version | head -1          # 7+; captions and cards need a build with libass + drawtext
+uv --version && node --version     # uv, Node 18+
+cd picturelock && uv sync && uv run picturelock --help
+uv run pytest -q                   # some tests skip without the private brand assets: expected
+```
+
+**What needs a key, and what does not.** Only `transcribe` and `split-take` leave the machine:
+they call Whisper through a Susurro gateway and need `SUSURRO_KEY` (ask the repository's author;
+there is no public key). `concat`, `keyframes`, `script`, `mix-audio`, `loudnorm`,
+`burn-subtitles`, `cover`, `thumbnail`, `diagram` and the whole `recorder/` run offline. The
+author's narrator voice is not shipped; the documented fallback is any TTS behind
+`gen-voiceover-tts.mjs`, or a human in `recorder/`.
+
+**Three things a person will ask you for, and the shortest path to each.**
+
+1. **"Listen to my call."** Load the `llamada` skill and follow it. It needs a Chrome started
+   with `--remote-debugging-port` on its own profile and a clone of
+   [susurro](https://github.com/BernardUriza/susurro) beside this repo. Nothing is recorded:
+   it reads the captions the call already shows.
+2. **"Watch how I work."** There is no single command; it is two steps, both offline. Record
+   the screen, then turn the recording into frames you can read as images:
+   ```bash
+   # macOS; list devices with: ffmpeg -f avfoundation -list_devices true -i ""
+   ffmpeg -f avfoundation -framerate 15 -i "<screen index>:none" -t 600 session/01-work.mp4
+   cd picturelock
+   uv run picturelock keyframes --input ../session --output ../session-out --detector fixed_interval
+   ```
+   `fixed_interval` gives one frame every few seconds (8 frames for a 40 s clip);
+   `scene_change` (the default) gives one per visual change, which on a mostly static screen
+   can be a single frame. Read `session-out/keyframes/*.png` in order, then tell the person
+   what they did, where they repeated themselves, and what could be scripted.
+   `uv run picturelock run` does the same and also writes `voiceover_script.md`, a
+   timestamped outline with the frames listed per segment. Screen recordings hold whatever
+   was on screen (mail, chats, passwords): keep them out of git and delete them when done.
+3. **"Make me a video."** Screencast of a product: `GUIDE.md`, top to bottom. Narrated
+   piece from stills and clips: the `satirical-tiktok` skill, which is written for one channel's
+   editorial rules (politician inserts, a recurring meme, a mascot); keep its pipeline
+   (shot list → clips → one voice take → `split-take` → `mix-audio` → `loudnorm` →
+   `verify_render.py`) and ask the person which of the editorial rules they want.
+
+**Rules that hold for everyone.** Stages are idempotent: re-run instead of deleting outputs.
+Captions come from the script text, never from Whisper. Run `verify_render.py` after a render
+and look at the frame sheets it writes before saying a video is done. Measure free disk before
+a render (`df -h /`); a hook blocks heavy work under 20 GiB. Music is not generated here.
+Never commit a key, a recording, or a person's private data: this repository is public.
 
 ## Two things it makes
 
