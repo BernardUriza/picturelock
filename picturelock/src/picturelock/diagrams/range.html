@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>range</title>
+<style>
+  .end { position: absolute; transform: translate(-50%, 0); font-size: calc(var(--u) * 3.4); color: rgba(255,255,255,.62); white-space: nowrap; }
+  .bandlabel {
+    position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: pre-line;
+    font-size: calc(var(--u) * 4.4); line-height: 1.02; text-transform: uppercase; color: #38a8ff;
+  }
+  .mark {
+    position: absolute; transform: translate(-50%, 0); text-align: center; white-space: pre-line;
+    background: #1b2029; border: calc(var(--u) * .3) solid #55606f; border-radius: calc(var(--u) * .6);
+    padding: calc(var(--u) * .7) calc(var(--u) * 1.4); font-size: calc(var(--u) * 4.2); line-height: 1.04;
+  }
+  .mark b { display: block; font-family: "Anton", sans-serif; font-weight: 400; font-size: calc(var(--u) * 9.5); line-height: 1.08; }
+  .mark.hot { border-color: #e52c2c; background: #e52c2c; }
+  .mark.hot b { color: #ffe500; }
+  body.portrait .mark { font-size: calc(var(--u) * 5); }
+  body.portrait .mark b { font-size: calc(var(--u) * 11); }
+  body.portrait .bandlabel { font-size: calc(var(--u) * 4.6); }
+  body.portrait .end { font-size: calc(var(--u) * 4); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+// "range": one number line. A band shows what is supposed to be normal, then pins drop one by one;
+// a pin outside the band turns red. One idea: "this number is out of range".
+//
+// params: axis {min, max}, unit?, band? {from, to, label}, marks [{value, label, hot?}]
+//         hot defaults to "outside the band"; at (beat) lands a pin on the word that names it
+//         (give it on every mark or none).
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, chrome, boot, fmtNum, decimalsOf, svgEl, div, beat } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const { axis, band } = SPEC;
+const unit = SPEC.unit || "";
+const sep = !unit || /^[%°]/.test(unit) ? "" : " ";
+const fmt = (v) => fmtNum(v, decimalsOf(v)) + sep + unit;
+const x0 = W * 0.08, x1 = W * 0.92, y = H * (PORTRAIT ? 0.36 : 0.42);
+const xOf = (v) => lerp(x0, x1, (v - axis.min) / (axis.max - axis.min));
+
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, stage);
+const line = svgEl("line", { x1: x0, x2: x1, y1: y, y2: y, stroke: "#8a95a5", "stroke-width": 0.7 * U, "stroke-linecap": "round" }, svg);
+const bandH = 7 * U;
+const bandRect = band && svgEl("rect", { y: y - bandH / 2, height: bandH, rx: 0.8 * U, fill: COLORS.water, opacity: 0.5 }, svg);
+const bandLabel = band && div("bandlabel", band.label, stage);
+if (band) Object.assign(bandLabel.style, { left: `${xOf((band.from + band.to) / 2)}px`, top: `${y - bandH / 2 - 1.2 * U}px` });
+const ends = [axis.min, axis.max].map((v, i) => {
+  const e = div("end", fmt(v), stage);
+  Object.assign(e.style, { left: `${xOf(v)}px`, top: `${y - bandH / 2 - 5.5 * U}px`, transform: `translate(${i ? "-100%" : "0"}, 0)` });
+  return e;
+});
+
+const marks = SPEC.marks.map((m) => {
+  const hot = m.hot ?? (band ? m.value < band.from || m.value > band.to : false);
+  const box = div(hot ? "mark hot" : "mark", "", stage);
+  const b = document.createElement("b");
+  b.textContent = fmt(m.value);
+  box.append(b, document.createTextNode(m.label));
+  const color = hot ? COLORS.red : "#e8ebf0";
+  const pin = svgEl("line", { stroke: color, "stroke-width": 0.6 * U, "stroke-linecap": "round", x1: xOf(m.value), x2: xOf(m.value), y1: y }, svg);
+  const dot = svgEl("circle", { cx: xOf(m.value), cy: y, r: 1.5 * U, fill: color }, svg);
+  return { m, box, pin, dot, top: 0 };
+});
+
+// Pins land one after another; the last holds a beat so the eye can read it.
+const dropStart = beat(band ? 2 : 1), dropEnd = beat(SPEC.beats - 1);
+const step = (dropEnd - dropStart) / marks.length;
+
+// Boxes hang under the line, on the first row where they touch no neighbour.
+let placed = false;
+function place() {
+  placed = true;
+  const rows = [];
+  const gap = 1.2 * U, y0 = y + 5.5 * U;
+  [...marks].sort((a, b) => a.m.value - b.m.value).forEach((it) => {
+    const w = it.box.offsetWidth, h = it.box.offsetHeight;
+    const cx = Math.min(W - w / 2 - 2 * U, Math.max(w / 2 + 2 * U, xOf(it.m.value)));
+    let r = rows.findIndex((row) => row.every((o) => cx + w / 2 + gap < o.l || cx - w / 2 - gap > o.r));
+    if (r < 0) { rows.push([]); r = rows.length - 1; }
+    rows[r].push({ l: cx - w / 2, r: cx + w / 2 });
+    it.top = y0 + r * (h + gap);
+    Object.assign(it.box.style, { left: `${cx}px`, top: `${it.top}px` });
+    it.pin.setAttribute("y2", it.top);
+  });
+}
+
+function render(t) {
+  if (!placed) place();
+  drawChrome(t);
+  const a = ease.outCubic(seg(t, 0.15, 0.6));
+  line.setAttribute("x2", lerp(x0, x1, a));
+  ends.forEach((e) => { e.style.opacity = a; });
+  if (band) {
+    const k = ease.inOutCubic(seg(t, beat(1), BEAT * 0.9));
+    bandRect.setAttribute("x", xOf(band.from));
+    bandRect.setAttribute("width", Math.max(0, (xOf(band.to) - xOf(band.from)) * k));
+    bandLabel.style.opacity = ease.outCubic(seg(t, beat(1.4), BEAT * 0.6));
+  }
+  marks.forEach((it, i) => {
+    const s = it.m.at !== undefined ? beat(it.m.at) : dropStart + i * step;
+    const d = it.m.at !== undefined ? Math.min(step, BEAT * 1.2) : step; // a pin on a word answers the word
+    const k = ease.outCubic(seg(t, s, d * 0.5));
+    it.pin.setAttribute("opacity", k > 0 ? 1 : 0);
+    it.pin.setAttribute("y2", lerp(y, it.top, k));
+    it.dot.setAttribute("opacity", k > 0 ? 1 : 0);
+    it.dot.setAttribute("r", (1.5 + 1.1 * Math.sin(Math.PI * k)) * U);
+    const pop = seg(t, s + d * 0.35, Math.min(0.3, d * 0.5));
+    it.box.style.opacity = pop > 0 ? 1 : 0;
+    it.box.style.transform = `translate(-50%, 0) scale(${0.7 + 0.3 * ease.outBack(pop)})`;
+  });
+}
+
+boot(render);
+</script>
+</body>
+</html>

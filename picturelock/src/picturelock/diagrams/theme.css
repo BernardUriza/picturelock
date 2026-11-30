@@ -1,0 +1,53 @@
+/* Channel look for diagrams: dark flat ground, white type, brand red, highlight yellow.
+   Fonts are the repo's own (picturelock/fonts), served by the renderer at /fonts/. */
+@font-face { font-family: "Anton"; src: url("/fonts/Anton-Regular.ttf"); font-weight: 400 900; }
+@font-face { font-family: "Barlow Condensed"; src: url("/fonts/BarlowCondensed-Bold.ttf"); font-weight: 400 900; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: var(--w); height: var(--h); overflow: hidden; }
+body {
+  background: radial-gradient(ellipse at 50% 45%, #1a1e26 0%, #101216 70%);
+  color: #fff;
+  font-family: "Barlow Condensed", sans-serif;
+  font-weight: 700;
+  position: relative;
+}
+body.backdrop { background: transparent !important; }
+#stage { position: absolute; inset: 0; }
+svg { position: absolute; inset: 0; overflow: visible; }
+
+.title {
+  position: absolute; left: 50%; top: calc(var(--u) * 7);
+  width: 90%; text-align: center;
+  font-family: "Anton", sans-serif; font-size: calc(var(--u) * 7.4); line-height: 1.05;
+  letter-spacing: 0.01em; text-transform: uppercase;
+  white-space: pre-line; text-wrap: balance;
+}
+body.portrait .title { top: calc(var(--h) * 0.11); font-size: calc(var(--u) * 8.4); }
+.source {
+  position: absolute; left: calc(var(--u) * 4); bottom: calc(var(--u) * 3.6);
+  font-size: calc(var(--u) * 2.6); color: rgba(255, 255, 255, 0.6); letter-spacing: 0.02em;
+}
+/* Shorts: the 9:16 clip is padded into the phone frame, so captions land at 0.75-0.79 H here and
+   the Shorts UI starts near 0.87 H. The source line lives between them (queretaro-short). */
+body.portrait .source { top: calc(var(--h) * 0.795); bottom: auto; font-size: calc(var(--u) * 3.2); width: 80%; }
+
+.label {
+  position: absolute; transform: translate(-50%, 0); text-align: center;
+  font-size: calc(var(--u) * 4.2); line-height: 1.02; text-transform: uppercase; white-space: pre-line;
+}
+.label .sub {
+  display: block; margin-top: calc(var(--u) * 0.8);
+  font-size: calc(var(--u) * 3); color: rgba(255, 255, 255, 0.62); text-transform: none;
+}
+body.portrait .label { transform: translate(0, -50%); text-align: left; font-size: calc(var(--u) * 5.4); white-space: nowrap; }
+body.portrait .label .sub { font-size: calc(var(--u) * 4); margin-top: calc(var(--u) * 0.3); }
+
+.badge {
+  position: absolute; transform: translate(-50%, -100%);
+  background: #e52c2c; color: #fff; padding: calc(var(--u) * 0.9) calc(var(--u) * 1.8);
+  font-size: calc(var(--u) * 3.6); line-height: 1.02; text-transform: uppercase; text-align: center;
+  white-space: pre-line; border-radius: calc(var(--u) * 0.6);
+}
+.badge .sub { display: block; font-size: 0.72em; color: #ffe500; margin-top: calc(var(--u) * 0.4); }
+body.portrait .badge { font-size: calc(var(--u) * 4.8); white-space: nowrap; }

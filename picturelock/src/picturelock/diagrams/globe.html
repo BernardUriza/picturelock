@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>globe</title>
+<style>
+  body { background: radial-gradient(ellipse at 38% 45%, #0d1b4b 0%, #050a20 58%, #000208 100%); }
+  canvas { position: absolute; inset: 0; }
+  #stars { position: absolute; inset: 0; }
+  .title { top: calc(var(--u) * 4.5); font-size: calc(var(--u) * 6.2); }
+  .glass {
+    position: absolute; background: rgba(5, 15, 40, 0.68);
+    border: 1px solid rgba(100, 160, 255, 0.22); border-radius: calc(var(--u) * 1.4);
+  }
+  .card { right: calc(var(--u) * 5); top: 50%; width: calc(var(--u) * 46); padding: calc(var(--u) * 2.6) calc(var(--u) * 3); }
+  .card .name { font-family: "Anton", sans-serif; font-size: calc(var(--u) * 6.4); line-height: 1.02; text-transform: uppercase; }
+  .card .value { font-family: "Anton", sans-serif; font-size: calc(var(--u) * 9.6); line-height: 1.05; margin-top: calc(var(--u) * 1); }
+  .card .unit { font-size: calc(var(--u) * 3.2); color: rgba(255, 255, 255, 0.7); }
+  .card .rows { margin-top: calc(var(--u) * 1.4); }
+  .card .row { display: flex; justify-content: space-between; align-items: baseline; gap: calc(var(--u) * 2); }
+  .card .rname { font-size: calc(var(--u) * 3.6); text-transform: uppercase; }
+  .card .rval { font-family: "Anton", sans-serif; font-size: calc(var(--u) * 5.2); white-space: nowrap; }
+  .card .runit { font-size: calc(var(--u) * 2.8); color: rgba(255, 255, 255, 0.7); text-align: right; }
+  .card .note { font-size: calc(var(--u) * 3.2); color: #ffe500; margin-top: calc(var(--u) * 1.4); line-height: 1.1; }
+  .card .rank { font-size: calc(var(--u) * 2.8); color: rgba(180, 205, 255, 0.7); margin-top: calc(var(--u) * 0.8); letter-spacing: 0.04em; text-transform: uppercase; }
+  .legend { left: 50%; transform: translateX(-50%); bottom: calc(var(--u) * 3.4); width: calc(var(--u) * 62); padding: calc(var(--u) * 1.4) calc(var(--u) * 2.4); }
+  .legend .cap { font-size: calc(var(--u) * 2.4); letter-spacing: 0.12em; text-transform: uppercase; color: rgba(180, 205, 255, 0.75); text-align: center; }
+  .legend .bar { height: calc(var(--u) * 1.2); border-radius: calc(var(--u) * 0.6); margin: calc(var(--u) * 0.8) 0 calc(var(--u) * 0.5); }
+  .legend .ends { display: flex; justify-content: space-between; font-size: calc(var(--u) * 2.4); color: rgba(255, 255, 255, 0.7); }
+  .source { left: auto; right: calc(var(--u) * 3); bottom: calc(var(--u) * 1.6); font-size: calc(var(--u) * 2.2); }
+  .stamp {
+    position: absolute; left: calc(var(--u) * 4); top: calc(var(--u) * 4); padding: calc(var(--u) * 0.8) calc(var(--u) * 1.6);
+    border: calc(var(--u) * 0.5) solid #e52c2c; color: #e52c2c; font-family: "Anton", sans-serif;
+    font-size: calc(var(--u) * 4); transform: rotate(-6deg); letter-spacing: 0.04em; background: rgba(0, 0, 0, 0.35);
+  }
+  body.portrait .card { left: 50%; right: auto; top: calc(var(--h) * 0.56); padding: calc(var(--u) * 2.2) calc(var(--u) * 3); bottom: auto; transform: translateX(-50%); width: 84%; }
+  body.portrait .legend { bottom: auto; top: calc(var(--h) * 0.18); width: 84%; }
+  body.portrait .title { top: calc(var(--h) * 0.08); }
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<div id="stage"></div>
+<script type="module">
+// "globe": a 3D globe whose countries rise in proportion to a value (choropleth + extrusion),
+// with a camera that flies country to country and a card for each stop. Adapted from
+// Bernard's mapa-pib-percapita.html (globe.gl), rebuilt on the vendored three.js so every
+// frame is a function of t (globe.gl animates on its own clock).
+//
+// params: values {ISO_A2: number}, unit, legend, scale ("log" | "linear", default log),
+//   names? {ISO_A2: "México"}, start? {lat, lng, alt},
+//   stops [{at (beat), iso (one ISO or a list of 1-4), label?, dur? (beats, default 1.5), note?, lat?, lng?, alt?}],
+//   demo? (true stamps DATOS DE PRUEBA: fake numbers must never look real)
+import * as THREE from "./vendor/three-0.170.0.module.min.js";
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, ease, seg, lerp, clamp, chrome, boot, div } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const VALUES = SPEC.values || {};
+const LOG = (SPEC.scale || "log") === "log";
+const R = 100;
+
+// Viridis, the original page's ramp (9 stops).
+const VIRIDIS = ["#440154", "#472c7a", "#3b528b", "#2c718e", "#21908d", "#27ad81", "#5cc863", "#aadc32", "#fde725"];
+const ramp = (k) => {
+  const x = clamp(k) * (VIRIDIS.length - 1), i = Math.min(VIRIDIS.length - 2, Math.floor(x));
+  return new THREE.Color(VIRIDIS[i]).lerp(new THREE.Color(VIRIDIS[i + 1]), x - i);
+};
+const vals = Object.values(VALUES).filter((v) => v > 0);
+const VMIN = Math.min(...vals), VMAX = Math.max(...vals);
+const norm = (v) => LOG ? Math.log(v / VMIN) / Math.log(VMAX / VMIN || 2) : (v - VMIN) / (VMAX - VMIN || 1);
+
+// Spanish number words: 1450935791 -> "1,451 millones"; the card never shows 10 digits.
+const fmt = (v) => {
+  if (v >= 1e6) {
+    const m = v / 1e6;
+    return (m >= 100 ? Math.round(m).toLocaleString("en-US") : m.toFixed(1)) + " millones";
+  }
+  return Math.round(v).toLocaleString("en-US");
+};
+
+// lat/lng -> xyz, the three-globe convention.
+const xyz = (lat, lng, r) => {
+  const phi = ((90 - lat) * Math.PI) / 180, th = ((90 - lng) * Math.PI) / 180;
+  return new THREE.Vector3(r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th));
+};
+
+// Stars: seeded, so frame N is the same picture on every run.
+let seed = 7;
+const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const STARS = Array.from({ length: 320 }, () => ({ x: rnd() * W, y: rnd() * H, r: rnd() * 1.4 + 0.3, a: rnd() * 0.5 + 0.15, p: rnd() * 6.28 }));
+const sc = document.getElementById("stars");
+sc.width = W; sc.height = H;
+const sctx = sc.getContext("2d");
+const drawStars = (t) => {
+  sctx.clearRect(0, 0, W, H);
+  if (SPEC.backdrop) return;   // a picture behind: no painted sky
+  for (const s of STARS) {
+    sctx.fillStyle = `rgba(210,225,255,${clamp(s.a + Math.sin(t * 1.6 + s.p) * 0.2)})`;
+    sctx.beginPath(); sctx.arc(s.x, s.y, s.r, 0, 6.283); sctx.fill();
+  }
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+renderer.setPixelRatio(2);
+renderer.setSize(W, H);
+renderer.setClearColor(0x000000, 0);
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const cam = new THREE.PerspectiveCamera(42, W / H, SPEC.map === "cdmx-alcaldias" ? 0.5 : 1, SPEC.map === "cdmx-alcaldias" ? 600 : 5000);
+// 16:9: the globe sits left of centre, the card owns the right third.
+if (!PORTRAIT) cam.setViewOffset(W, H, W * 0.12, 0, W, H);
+// 9:16: the globe sits in the upper half (centre at ~0.4 H), the card under it, above the captions.
+else cam.setViewOffset(W, H, 0, H * 0.13, W, H);
+// A narrow frame sees less of the sphere sideways: pull the camera back so the globe fits the width.
+const REACH = PORTRAIT ? (SPEC.map === "mx-states" ? 1.45 : SPEC.map === "cdmx-alcaldias" ? 1.02 : 2.4) : 1;   // states are framed close: less pull-back; a city from 3 km up barely needs any
+const ALT_MAX = PORTRAIT ? 1.9 : Infinity;   // past this the 9:16 globe shrinks to a marble
+
+const earthMat = new THREE.MeshBasicMaterial({ color: SPEC.map === "cdmx-alcaldias" ? 0x0a1020 : 0xaabbdd });
+const texReady = new Promise((ok, bad) => new THREE.TextureLoader().load("vendor/earth-night.jpg", (tex) => {
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (SPEC.map !== "cdmx-alcaldias") earthMat.map = tex;   // from 3 km up the night texture is a few blurry blocks
+  earthMat.needsUpdate = true;
+  ok();
+}, undefined, () => bad(new Error("earth texture never loaded"))));
+const earth = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), earthMat);
+earth.rotation.y = -Math.PI / 2;   // three-globe's alignment of the equirectangular map
+scene.add(earth);
+const BARE = SPEC.backdrop && SPEC.map === "cdmx-alcaldias";   // city over a picture: only the alcaldías, no ground plate
+earth.visible = !BARE;
+
+// Atmosphere: a back-faced fresnel shell.
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(R * 1.16, 64, 48), new THREE.ShaderMaterial({
+  side: THREE.BackSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+  vertexShader: "varying vec3 n; void main(){ n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: "varying vec3 n; void main(){ float i = pow(0.62 - dot(n, vec3(0.0, 0.0, 1.0)), 3.0); gl_FragColor = vec4(0.25, 0.5, 1.0, 1.0) * i; }",
+})));
+scene.children.at(-1).visible = !BARE;
+
+// Country prisms. Each polygon is triangulated in lon/lat, its triangles split until no edge
+// is longer than MAXDEG (so the cap follows the curve instead of cutting through the globe),
+// then projected. One morph target lifts the cap: influence 0 = flat, 1 = its height.
+const MAXDEG = SPEC.map === "cdmx-alcaldias" ? 0.4 : 3;   // city scale: a 3° flat triangle sinks under the sphere and the backdrop looks cut
+function splitTri(a, b, c, out) {
+  const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  if (Math.max(d(a, b), d(b, c), d(c, a)) <= MAXDEG) { out.push(a, b, c); return; }
+  const m = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  const ab = m(a, b), bc = m(b, c), ca = m(c, a);
+  splitTri(a, ab, ca, out); splitTri(ab, b, bc, out); splitTri(ca, bc, c, out); splitTri(ab, bc, ca, out);
+}
+function prism(polys, height, floor = 0.25) {
+  const base = [], top = [], idxCap = [], idxWall = [];
+  const push = (ll, lift) => { base.push(...xyz(ll[1], ll[0], R + floor).toArray()); top.push(...xyz(ll[1], ll[0], R + floor + lift).toArray()); return base.length / 3 - 1; };
+  for (let rings of polys) {
+    // A polygon across the antimeridian (Fiji, Chukotka) spans ~360° in raw lon: unwrap it.
+    if (rings.some((r) => Math.max(...r.map((q) => q[0])) - Math.min(...r.map((q) => q[0])) > 180))
+      rings = rings.map((r) => r.map(([x, y]) => [x < 0 ? x + 360 : x, y]));
+    const v2 = (r) => r.map(([x, y]) => new THREE.Vector2(x, y));
+    const contour = v2(rings[0]), holes = rings.slice(1).map(v2);
+    const flat = [...rings[0], ...rings.slice(1).flat()];
+    const tris = THREE.ShapeUtils.triangulateShape(contour, holes);
+    const pts = [];
+    for (const [i, j, k] of tris) splitTri(flat[i], flat[j], flat[k], pts);
+    for (const p of pts) idxCap.push(push(p, height));
+    for (const ring of rings) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        const n = Math.max(1, Math.ceil(Math.hypot(a[0] - b[0], a[1] - b[1]) / MAXDEG));
+        for (let s = 0; s < n; s++) {
+          const p = [lerp(a[0], b[0], s / n), lerp(a[1], b[1], s / n)], q = [lerp(a[0], b[0], (s + 1) / n), lerp(a[1], b[1], (s + 1) / n)];
+          const pb = push(p, 0), qb = push(q, 0), pt = push(p, height), qt = push(q, height);
+          idxWall.push(pb, qb, qt, pb, qt, pt);
+        }
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(base, 3));
+  g.morphAttributes.position = [new THREE.Float32BufferAttribute(top, 3)];
+  g.setIndex([...idxCap, ...idxWall]);
+  g.addGroup(0, idxCap.length, 0);
+  g.addGroup(idxCap.length, idxWall.length, 1);
+  return g;
+}
+
+// City scale: a bright line along every alcaldía's edge, riding its cap as it grows (Bernard, 25-nov:
+// «mejorar los bordes»). Same morph target as the prism, so one influence drives both.
+function outline(polys, height, floor) {
+  const base = [], top = [];
+  for (const rings of polys) for (const ring of rings) for (let i = 0; i < ring.length; i++) {
+    for (const q of [ring[i], ring[(i + 1) % ring.length]]) {
+      base.push(...xyz(q[1], q[0], R + floor + 0.004).toArray());
+      top.push(...xyz(q[1], q[0], R + floor + height + 0.004).toArray());
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(base, 3));
+  g.morphAttributes.position = [new THREE.Float32BufferAttribute(top, 3)];
+  return g;
+}
+
+const countries = [];
+window.__countries = countries;   // for tests: geometry checks without a screenshot
+const byIso = {};
+// map: "countries" (default, ISO_A2 keys) or "mx-states" (Mexico's 32 states, 3-letter keys
+// like JAL, CMX; the rest of the world stays flat around them as a backdrop).
+// "cdmx-alcaldias": Mexico City's 16 alcaldías (3-letter keys like XOC, IZT) over the flat states.
+const CITY = SPEC.map === "cdmx-alcaldias";
+const MX = SPEC.map === "mx-states" || CITY;
+const HS = CITY ? 0 : MX ? 0.25 : 1;   // a state seen from 300 km up needs a shorter prism than a country; an alcaldía, shorter still
+const NEAR = CITY ? 0.02 : 1;   // how much of every camera move (drift, hop, spin) a city-scale map keeps
+const load = (f) => fetch(`vendor/${f}`).then((r) => r.json());
+const ready = Promise.all([load("countries-110m.json"), MX ? load("mx-states-10m.json") : [], CITY ? load("cdmx-alcaldias.json") : []]).then(([world, states, city]) => {
+  const feats = CITY ? [...states.filter((f) => f.iso !== "CMX"), ...city]   // no world: nothing past Mexico is in frame
+    : MX ? [...world.filter((f) => f.iso !== "MX"), ...states] : world;
+  const ranked = Object.entries(VALUES).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+  for (const f of feats) {
+    const v = VALUES[f.iso];
+    const k = v > 0 ? norm(v) : null;
+    const h = k === null ? 0.15 : CITY ? 0.1 + 0.05 * k : (3 + k * 12) * HS;   // city: every alcaldía grows the same readable amount; the value is in the colour
+    const col = k === null ? new THREE.Color("#161e38") : ramp(k);
+    const cap = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.94, side: THREE.DoubleSide });
+    const wall = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.55), side: THREE.DoubleSide });
+    // City scale: the alcaldías sit a hair above the flat states. Their INEGI outline and Natural Earth's
+    // state outline overlap by a few hundred metres, and two coplanar caps flicker (Bernard, 25-nov: «tiembla»).
+    const mesh = new THREE.Mesh(prism(f.p, h, CITY && v > 0 ? 0.31 : 0.25), [cap, wall]);
+    mesh.morphTargetInfluences = [0];
+    mesh.visible = !(BARE && !(v > 0));
+    scene.add(mesh);
+    let line = null;
+    if (CITY && v > 0) {
+      line = new THREE.LineSegments(outline(f.p, h, 0.31), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
+      line.morphTargetInfluences = [0];
+      scene.add(line);
+      wall.color.copy(col).multiplyScalar(0.8);   // seen from the side, the wall IS the shape: keep it lit
+    }
+    const c = { ...f, v, k, mesh, cap, col, line, rank: ranked.indexOf(f.iso) + 1 };
+    countries.push(c);
+    if (f.iso) byIso[f.iso] = c;
+  }
+  for (const st of SPEC.stops || []) {
+    const isos = [st.iso].flat(), missing = isos.filter((i) => !byIso[i]);
+    if (missing.length) throw new RangeError(`globe: stop ${missing} not on the map`);
+  }
+  return ranked.length;
+});
+
+// Overlay: legend, card, stamp.
+const legend = div("glass legend", "", stage);
+div("cap", SPEC.legend || "", legend);
+const bar = div("bar", "", legend);
+bar.style.background = `linear-gradient(90deg, ${VIRIDIS.join(",")})`;
+const ends = div("ends", "", legend);
+div("", fmt(VMIN), ends); div("", (LOG ? "escala logarítmica · " : "") + fmt(VMAX), ends);
+const card = div("glass card", "", stage);
+const cName = div("name", "", card), cVal = div("value", "", card), cUnit = div("unit", SPEC.unit || "", card);
+const cRank = div("rank", "", card), cRows = div("rows", "", card), cNote = div("note", "", card);
+if (SPEC.demo) div("stamp", "DATOS DE PRUEBA", document.body);
+const NAMES = SPEC.names || {};
+const nameOf = (c) => NAMES[c.iso] || c.name;
+
+// Camera: one flight per stop. A stop names 1-4 countries; only those rise (Bernard, 16-nov:
+// «si estás hablando de México, solo se eleva el relieve de México»). Countries close together
+// (Spain, Portugal, Morocco) are framed as one region; far apart (Nigeria, Bolivia) the camera
+// lands on the first and turns the planet to the second, then keeps turning slowly.
+const CITY_MID = { lat: 19.32, lng: -99.15 };   // the whole city stays in frame; a stop only leans the camera toward its alcaldía
+const START = { ...(CITY ? { ...CITY_MID, alt: 0.024 } : MX ? { lat: 23, lng: -102, alt: 0.9 } : { lat: 15, lng: -20, alt: 2.3 }), ...(SPEC.start || {}) };
+const unit = (c) => xyz(c.c[1], c.c[0], 1);
+const toLL = (v) => ({ lat: (Math.asin(clamp(v.y / v.length(), -1, 1)) * 180) / Math.PI,
+                      lng: 90 - (Math.atan2(v.z, v.x) * 180) / Math.PI });
+const shortWay = (from, lng) => from + ((((lng - from) % 360) + 540) % 360) - 180;
+const FAR = 50;   // degrees between two stop countries past which one view cannot hold both
+let FLIGHTS = null;
+const poses = () => {
+  let from = START;
+  return (SPEC.stops || []).map((s, i) => {
+    const cs = [s.iso].flat().map((iso) => byIso[iso]);
+    const vs = cs.map(unit);
+    let spread = 0;
+    for (const a of vs) for (const b of vs) spread = Math.max(spread, (a.angleTo(b) * 180) / Math.PI);
+    const far = spread > FAR;
+    const aim = far ? toLL(vs[0]) : toLL(vs.reduce((a, b) => a.clone().add(b)).normalize());
+    const alt = s.alt ?? (CITY ? 0.021 + spread / 12 : MX ? 0.35 + spread / 25 : far ? 1.8 : 1.7 + spread / 45);
+    if (CITY) { aim.lat = lerp(CITY_MID.lat, aim.lat, 0.35); aim.lng = lerp(CITY_MID.lng, shortWay(CITY_MID.lng, aim.lng), 0.35); }   // toLL can hand back 261° for -99°
+    const to = { lat: s.lat ?? aim.lat, lng: shortWay(from.lng, s.lng ?? aim.lng), alt };
+    const t0 = s.at * BEAT, dur = (s.dur ?? 1.5) * BEAT;
+    const m = { s, cs, from, to, t0, dur, land: t0 + dur, far };
+    if (far) {
+      // Turn to the point between them and pull back until both stand on the visible face.
+      const mid = toLL(vs[0].clone().add(vs[1]).normalize());
+      m.second = { lat: mid.lat, lng: shortWay(to.lng, mid.lng), alt: s.alt ?? 1.3 + spread / 45 };
+      m.dir = Math.sign(m.second.lng - to.lng) || 1;
+    }
+    from = far ? m.second : to;
+    return m;
+  });
+};
+const SPIN = 1.5;   // degrees per second the planet keeps turning after the last stop
+
+function cameraAt(t) {
+  const i = FLIGHTS.findLastIndex((m) => t >= m.t0);
+  if (i < 0) return { ...START, lng: START.lng + 1.2 * NEAR * t };
+  const m = FLIGHTS[i], next = FLIGHTS[i + 1], last = !next;
+  const k = ease.inOutCubic(seg(t, m.t0, m.dur));
+  const hop = Math.sin(Math.PI * k) * 0.35 * NEAR;   // pull back mid-flight: one gesture, not a slide
+  let pose = { lat: lerp(m.from.lat, m.to.lat, k), lng: lerp(m.from.lng, m.to.lng, k), alt: lerp(m.from.alt, m.to.alt, k) + hop };
+  if (m.far && t > m.land) {
+    const until = next ? next.t0 : T;
+    const k2 = ease.inOutCubic(seg(t, m.land + 0.4 * BEAT, Math.max(0.5, Math.min(3 * BEAT, until - m.land - 0.4 * BEAT))));
+    pose = { lat: lerp(m.to.lat, m.second.lat, k2), lng: lerp(m.to.lng, m.second.lng, k2), alt: lerp(m.to.alt, m.second.alt, k2) };
+  }
+  if (last && t > m.land) pose.lng += (m.dir || 1) * SPIN * NEAR * (t - m.land);
+  return pose;
+}
+
+// 0..1 how raised a country is: up when its stop lands, down when the next flight leaves.
+function lift(c, t) {
+  let up = 0;
+  FLIGHTS.forEach((m, i) => {
+    if (!m.cs.includes(c)) return;
+    const rise = ease.outBack(seg(t, m.t0 + m.dur * 0.6, 0.8 * BEAT));
+    const next = FLIGHTS[i + 1];
+    const fall = next && !next.cs.includes(c) ? ease.inOutCubic(seg(t, next.t0, 0.6 * BEAT)) : 0;
+    up = Math.max(up, rise * (1 - fall));
+  });
+  return up;
+}
+
+const WHITE = new THREE.Color("#ffffff");
+function render(t) {
+  FLIGHTS ??= poses();
+  drawStars(t);
+  drawChrome(t);
+  const pose = cameraAt(t);
+  if (CITY) {
+    // Oblique, from the south: straight down, a prism growing is just a colour change. The camera
+    // sits back and above the point it looks at, with the ground's normal as «up».
+    const a = Math.min(pose.alt, ALT_MAX) * REACH, back = (a * 0.5 * 180) / Math.PI;
+    const target = xyz(pose.lat, pose.lng, R + 0.3);
+    cam.position.copy(xyz(pose.lat - back, pose.lng, R * (1 + a * 0.8)));
+    cam.up.copy(target).normalize();
+    cam.lookAt(target);
+  } else {
+    cam.position.copy(xyz(pose.lat, pose.lng, R * (1 + Math.min(pose.alt, ALT_MAX)) * REACH));
+    cam.up.set(0, 1, 0);
+    cam.lookAt(0, 0, 0);
+  }
+
+  const cur = FLIGHTS.findLast((m) => t >= m.t0);
+  const anyUp = cur ? ease.outCubic(seg(t, cur.t0 + cur.dur * 0.5, 0.6 * BEAT)) : 0;
+  for (const c of countries) {
+    const up = lift(c, t);
+    c.mesh.morphTargetInfluences[0] = up;
+    if (c.line) { c.line.morphTargetInfluences[0] = up; c.line.material.opacity = lerp(0.35, 1, up); }
+    c.cap.color.copy(c.col).lerp(WHITE, (CITY ? 0.08 : 0.18) * up);              // selected: a shade brighter
+    c.cap.opacity = CITY && up > 0 ? lerp(0.94, 1, up) : lerp(0.94, CITY ? 0.6 : 0.5, anyUp * (1 - up));   // city: the raised one is solid            // the rest steps back
+  }
+  renderer.render(scene, cam);
+
+  legend.style.opacity = ease.outCubic(seg(t, 0.6 * BEAT, 0.8 * BEAT));
+  if (cur) {
+    const k = ease.outCubic(seg(t, cur.t0 + cur.dur * 0.75, 0.6 * BEAT));
+    const next = FLIGHTS[FLIGHTS.indexOf(cur) + 1];
+    const out = next ? 1 - ease.outCubic(seg(t, next.t0 - 0.35 * BEAT, 0.35 * BEAT)) : 1;
+    const one = cur.cs.length === 1, c0 = cur.cs[0];
+    cName.textContent = cur.s.label || cur.cs.map(nameOf).join(" · ");
+    cVal.style.display = cUnit.style.display = cRank.style.display = one ? "" : "none";
+    cRows.style.display = one ? "none" : "";
+    if (one) {
+      cVal.textContent = c0.v > 0 ? fmt(c0.v * clamp(k * 1.15)) : "sin dato";
+      cVal.style.color = `#${ramp(Math.max(c0.k ?? 0, 0.35)).getHexString()}`;
+      cRank.textContent = c0.rank ? `#${c0.rank} de ${vals.length}` : "";
+    } else {
+      cRows.innerHTML = "";
+      for (const c of cur.cs) {
+        const row = div("row", "", cRows);
+        div("rname", nameOf(c), row);
+        const v = div("rval", c.v > 0 ? fmt(c.v * clamp(k * 1.15)) : "sin dato", row);
+        v.style.color = `#${ramp(Math.max(c.k ?? 0, 0.35)).getHexString()}`;
+      }
+      div("runit", SPEC.unit || "", cRows);
+    }
+    cNote.textContent = cur.s.note || "";
+    card.style.opacity = k * out;
+    card.style.transform = `${PORTRAIT ? "translateX(-50%)" : "translateY(-50%)"} translateX(${(1 - k) * 4 * U}px)`;
+  } else card.style.opacity = 0;
+}
+
+boot(render, Promise.all([texReady, ready]));
+</script>
+</body>
+</html>

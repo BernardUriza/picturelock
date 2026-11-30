@@ -1,0 +1,15 @@
+# Generated silent recordings — feed these into picturelock/recordings/.
+# Big binaries, never commit.
+output/
+*.mov
+*.mp4
+*.webm
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.python-cache/
+
+# uv
+# uv.lock IS committed (load-bearing for reproducible installs across Macs).

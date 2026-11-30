@@ -1,0 +1,5 @@
+{"id": "demo-largo", "disguise": "Fallout 3",
+ "shots": [
+  {"name": "cafecito", "meme": true, "clip": {"src": "memes/cafecito.mp4"}},
+  {"name": "portada-del-juego", "credit": "Fallout 3 · Bethesda · portada"}
+ ]}

@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>bars</title>
+<style>
+  .subtitle {
+    position: absolute; left: 50%; top: calc(var(--u) * 16); transform: translateX(-50%);
+    width: 90%; text-align: center; font-size: calc(var(--u) * 4.2); color: rgba(255, 255, 255, 0.62);
+  }
+  body.portrait .subtitle { top: calc(var(--h) * 0.11 + var(--u) * 20); font-size: calc(var(--u) * 5); }
+  .val {
+    position: absolute; transform: translate(-50%, -100%); font-family: "Anton", sans-serif;
+    font-size: calc(var(--u) * 9); line-height: 1.1; white-space: nowrap; transform-origin: 50% 100%;
+  }
+  body.portrait .val { font-size: calc(var(--u) * 12); }
+  .cat {
+    position: absolute; transform: translate(-50%, 0); font-size: calc(var(--u) * 5);
+    line-height: 1; white-space: nowrap; text-transform: uppercase;
+  }
+  body.portrait .cat { font-size: calc(var(--u) * 6.4); }
+  .linelabel {
+    position: absolute; transform: translate(0, -50%); font-size: calc(var(--u) * 3.8); line-height: 1.02;
+    text-transform: uppercase; white-space: pre-line; transform-origin: 0% 50%;
+  }
+  body.portrait .linelabel { transform: translate(0, -100%); font-size: calc(var(--u) * 4.6); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+// "bars": 1–4 vertical bars that grow one after another against a reference line.
+// A bar that crosses the line turns red (its overshoot first), and the line flashes the
+// moment it crosses. One idea: "this number went past the limit".
+//
+// params: bars [{label, value, decimals?}], unit? ("%"), prefix? ("$"), line? {value, label}, subtitle?
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, mixColor, chrome, boot, fmtNum, decimalsOf, svgEl, div, beat } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const bars = SPEC.bars;
+const n = bars.length;
+const line = SPEC.line || null;
+const unit = SPEC.unit || "";
+// "%" sticks to the number; a word unit ("mdp") gets a space.
+const sep = !unit || /^[%°]/.test(unit) ? "" : " ";
+// prefix? ("$") goes before the number; a bar may pin its own decimals ("decimals": 2 keeps $19,942.70).
+const prefix = SPEC.prefix || "";
+const label = (b, v) => prefix + fmtNum(v, b.decimals ?? decimalsOf(b.value)) + sep + unit;
+const subtitle = SPEC.subtitle ? div("subtitle", SPEC.subtitle, stage) : null;
+
+// Layout (px) ---------------------------------------------------------------
+const base = H * (PORTRAIT ? 0.68 : 0.78);   // landscape: the labels below it stay above the burned caption
+const top = H * (PORTRAIT ? 0.36 : 0.36);
+const left = W * (PORTRAIT ? 0.12 : 0.24), right = W * (PORTRAIT ? 0.88 : 0.72);
+const vmax = Math.max(...bars.map((b) => b.value), line ? line.value : 0) * 1.08;
+const yOf = (v) => base - ((base - top) * v) / vmax;
+const slot = (right - left) / n;
+const bw = slot * (n === 1 ? 0.4 : 0.56);
+const cx = bars.map((_, i) => left + slot * (i + 0.5));
+
+// Timeline: bars grow one after another between beat 1 and ~60% of the shot.
+const growStart = beat(1);
+const growEnd = Math.max(growStart + n * BEAT, beat(Math.round(SPEC.beats * 0.62)));
+const each = (growEnd - growStart) / n;
+const grow = bars.map((_, i) => ({ start: growStart + i * each + (i ? 0.15 : 0), dur: each - (i ? 0.15 : 0) }));
+const shape = (k) => ease.inOutCubic(k);
+// When does bar i cross the line? (bisection on its easing; Infinity if it never does)
+const crossAt = bars.map((b, i) => {
+  if (!line || b.value <= line.value) return Infinity;
+  let lo = 0, hi = 1;
+  for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2; if (b.value * shape(m) < line.value) lo = m; else hi = m; }
+  return grow[i].start + hi * grow[i].dur;
+});
+const firstCross = Math.min(...crossAt);
+
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, stage);
+const axis = svgEl("line", { x1: left - 2 * U, x2: right + 2 * U, y1: base, y2: base, stroke: "#55606f",
+  "stroke-width": 0.5 * U, "stroke-linecap": "round" }, svg);
+const items = bars.map((b, i) => {
+  const under = svgEl("rect", { x: cx[i] - bw / 2, width: bw, rx: 0.6 * U, fill: "#e8ebf0" }, svg);
+  const over = svgEl("rect", { x: cx[i] - bw / 2, width: bw, rx: 0.6 * U, fill: COLORS.red }, svg);
+  const val = div("val", "", stage);
+  const cat = div("cat", b.label, stage);
+  Object.assign(cat.style, { left: `${cx[i]}px`, top: `${base + 1.6 * U}px` });
+  return { b, under, over, val, cat };
+});
+
+let ln = null, glow = null, lbl = null;
+if (line) {
+  const y = yOf(line.value);
+  const x1 = left - 2 * U, x2 = right + 2 * U;
+  glow = svgEl("line", { x1, x2, y1: y, y2: y, stroke: COLORS.yellow, "stroke-width": 3 * U, opacity: 0,
+    "stroke-linecap": "round" }, svg);
+  ln = svgEl("line", { x1, x2, y1: y, y2: y, stroke: "#ffffff", "stroke-width": 0.5 * U,
+    "stroke-dasharray": `${1.6 * U} ${1.1 * U}` }, svg);
+  ln._len = x2 - x1;
+  lbl = div("linelabel", line.label || "", stage);
+  if (PORTRAIT) Object.assign(lbl.style, { left: `${x1}px`, top: `${y - 1.2 * U}px` });
+  else Object.assign(lbl.style, { left: `${x2 + 1.8 * U}px`, top: `${y}px` });
+}
+
+// Values and category labels never spill into the neighbour's column: shrink each row by its
+// widest member (tlajomulco-short 30-oct: «CONVENIO» and «ENTREGADAS» ran into each other).
+let fitted = false;
+function fitRow(els) {
+  const widest = Math.max(...els.map((e) => e.offsetWidth));
+  const k = Math.min(1, (slot * 0.94) / widest);
+  if (k < 1) els.forEach((e) => { e.style.fontSize = `${parseFloat(getComputedStyle(e).fontSize) * k}px`; });
+}
+function fitValues() {
+  fitted = true;
+  items.forEach((it) => { it.val.textContent = label(it.b, it.b.value); });
+  fitRow(items.map((it) => it.val));
+  fitRow(items.map((it) => it.cat));
+}
+
+function render(t) {
+  if (!fitted) fitValues();
+  drawChrome(t);
+  if (subtitle) subtitle.style.opacity = 0.9 * ease.outCubic(seg(t, 0.3, 0.6));
+  axis.setAttribute("opacity", ease.outCubic(seg(t, 0.2, 0.5)));
+
+  // Flash: from the first crossing, the line goes yellow -> red and glows, twice.
+  const f = t - firstCross;
+  const flash = f >= 0 ? Math.max(0, Math.sin(f * Math.PI / 0.3)) * (f < 0.9 ? 1 : 0) : 0;
+  const crossed = f >= 0;
+
+  if (line) {
+    const k = ease.outCubic(seg(t, 0.4, 0.7));
+    ln.setAttribute("x2", lerp(+ln.getAttribute("x1"), +ln.getAttribute("x1") + ln._len, k));
+    ln.setAttribute("stroke", crossed ? mixColor(COLORS.yellow, COLORS.red, clamp(f / 0.9)) : "#ffffff");
+    ln.setAttribute("stroke-width", (0.5 + (crossed ? 0.35 : 0) + 0.5 * flash) * U);
+    glow.setAttribute("opacity", 0.55 * flash);
+    lbl.style.opacity = ease.outCubic(seg(t, 0.8, 0.5));
+    lbl.style.color = crossed ? COLORS.yellow : "#ffffff";
+    const ls = 1 + 0.12 * flash;
+    lbl.style.transform = PORTRAIT ? `translate(0, -100%) scale(${ls})` : `translate(0, -50%) scale(${ls})`;
+  }
+
+  items.forEach((it, i) => {
+    const g = grow[i];
+    const k = shape(seg(t, g.start, g.dur));
+    const v = it.b.value * k;
+    const yTop = yOf(v);
+    const yLine = line ? yOf(line.value) : -Infinity;
+    // under: from the base up to min(top, line); over: from the line up to the top.
+    const uTop = Math.max(yTop, yLine);
+    it.under.setAttribute("y", uTop);
+    it.under.setAttribute("height", Math.max(0, base - uTop));
+    // A bar that crossed the line turns red as a whole: the overshoot alone can be a sliver.
+    it.under.setAttribute("fill", mixColor("#e8ebf0", COLORS.red, clamp((t - crossAt[i]) / 0.35)));
+    const oh = Math.max(0, yLine - yTop);
+    it.over.setAttribute("y", yTop);
+    it.over.setAttribute("height", oh);
+    const on = seg(t, g.start - 0.2, 0.3);
+    it.cat.style.opacity = ease.outCubic(on);
+    it.val.style.opacity = t >= g.start ? 1 : 0;
+    it.val.textContent = label(it.b, v);
+    it.val.style.color = line && v > line.value ? COLORS.red : "#ffffff";
+    const land = seg(t, g.start + g.dur, 0.3);
+    const punch = land > 0 && land < 1 ? 0.16 * Math.sin(Math.PI * land) * (1 - land) : 0;
+    Object.assign(it.val.style, { left: `${cx[i]}px`, top: `${yTop - 0.8 * U}px`, transform: `translate(-50%, -100%) scale(${1 + punch})` });
+  });
+}
+
+boot(render);
+</script>
+</body>
+</html>

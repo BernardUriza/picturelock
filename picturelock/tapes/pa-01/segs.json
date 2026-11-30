@@ -1,0 +1,317 @@
+{
+ "hook_term": [
+  [
+   "speed",
+   "110ms"
+  ],
+  [
+   "type",
+   "claude"
+  ],
+  [
+   "sleep",
+   3.0
+  ]
+ ],
+ "b1a": [
+  [
+   "type",
+   "git log --reverse --format='%ad %s' --date=short | head -1"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   3.6
+  ],
+  [
+   "type",
+   "git log --oneline | wc -l"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   8.5
+  ]
+ ],
+ "b1b": [
+  [
+   "type",
+   "# hoy: las tres piezas"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   5.0
+  ],
+  [
+   "type",
+   "ls -1d CLAUDE.md .claude/hooks .claude/skills"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   13.5
+  ]
+ ],
+ "b2b": [
+  [
+   "type",
+   "claude -p \"¿Qué hace este repo, en tres líneas?\""
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   6.5
+  ]
+ ],
+ "b3a": [
+  [
+   "type",
+   "wc -l CLAUDE.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   1.2
+  ],
+  [
+   "type",
+   "head -3 CLAUDE.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   4.5
+  ]
+ ],
+ "b3b": [
+  [
+   "font",
+   30
+  ],
+  [
+   "type",
+   "sed -n '/Hard-learned rules/,/What NOT to do/p' CLAUDE.md | head -16"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   3.0
+  ]
+ ],
+ "b4a": [
+  [
+   "type",
+   "df -h /"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   11.5
+  ]
+ ],
+ "b4b": [
+  [
+   "type",
+   "jq '.hooks | keys' .claude/settings.json"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   2.5
+  ],
+  [
+   "type",
+   "ls .claude/hooks/"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   5.5
+  ]
+ ],
+ "b4c": [
+  [
+   "speed",
+   "22ms"
+  ],
+  [
+   "type",
+   "evento='{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"stills_to_clips.py /tmp/demo/largo.json\"}}'"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   0.5
+  ],
+  [
+   "type",
+   "python3 .claude/hooks/memes-y-disfraz.py <<< \"$evento\"; echo \"exit $?\""
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   4.0
+  ]
+ ],
+ "b4d": [
+  [
+   "type",
+   "sed -n 1,11p .claude/hooks/disco-antes-de-trabajar.py"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   5.0
+  ]
+ ],
+ "b4e": [
+  [
+   "speed",
+   "18ms"
+  ],
+  [
+   "type",
+   "sed 's/= 20$/= 500/' .claude/hooks/disco-antes-de-trabajar.py > /tmp/disco-lleno.py  # simula disco lleno"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   0.4
+  ],
+  [
+   "type",
+   "python3 /tmp/disco-lleno.py <<< '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"yt-dlp URL\"}}' 2>&1 | sed 's/ Mueve.*//'; echo \"exit ${PIPESTATUS[0]}\""
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   3.0
+  ]
+ ],
+ "b5a": [
+  [
+   "type",
+   "ls .claude/skills/satirical-tiktok/scripts/"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   5.0
+  ],
+  [
+   "type",
+   "wc -l .claude/skills/satirical-tiktok/SKILL.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   7.0
+  ]
+ ],
+ "b5b": [
+  [
+   "type",
+   "grep -n '^## [0-9]' .claude/skills/satirical-tiktok/SKILL.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   4.0
+  ]
+ ],
+ "b6a": [
+  [
+   "type",
+   "cd picturelock && uv run picturelock --help"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   9.5
+  ]
+ ],
+ "b6b": [
+  [
+   "type",
+   "uv run picturelock diagram diagrams/pa-01-piezas.json -o /tmp/pa01-demo --force"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   150.0
+  ]
+ ],
+ "b7a": [
+  [
+   "type",
+   "ls .claude/rules/{disco,security,ideas-se-anotan-ya}.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   13.0
+  ]
+ ],
+ "b7b": [
+  [
+   "font",
+   28
+  ],
+  [
+   "type",
+   "sed -n 1,12p .claude/rules/private/ideas-se-anotan-ya.md"
+  ],
+  [
+   "enter"
+  ],
+  [
+   "sleep",
+   4.0
+  ]
+ ]
+}

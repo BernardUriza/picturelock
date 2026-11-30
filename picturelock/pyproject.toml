@@ -1,0 +1,49 @@
+[project]
+name = "picturelock"
+version = "0.1.0"
+description = "Picture-locked voiceover pipeline for silent screencast clips"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "typer>=0.13.0",
+    "rich>=13.9.0",
+    "escucha",
+    "pyyaml>=6.0",
+    "pillow>=11.3",
+    "numpy>=2.3",
+    "scipy>=1.16",
+    "playwright>=1.60.0",
+]
+
+[project.scripts]
+picturelock = "picturelock.cli:app"
+
+[tool.uv.sources]
+# Whisper runs in Azure behind the Susurro Gateway; escucha is the one client
+# for it (splits at silences, honors Retry-After). Local Whisper retired 2026-10-07.
+# Pinned to a public commit so a clean clone syncs without a sibling checkout.
+# To develop escucha and picturelock together: `uv pip install -e ../../susurro`
+# (lasts until the next `uv sync`).
+escucha = { git = "https://github.com/BernardUriza/susurro", rev = "a07d2afb8d08cb342c5fe6a93b0f15792746e1f2" }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/picturelock"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
+[tool.pyright]
+# IDE / LSP needs to know src/ is the package root, since hatch's wheel
+# discovery only applies to packaging — pyright still expects a path hint.
+include = ["src", "tests"]
+extraPaths = ["src"]

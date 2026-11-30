@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>bandos</title>
+<style>
+  #zoom { position: absolute; inset: 0; transform-origin: 50% 60%; }
+  .box { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: pre; line-height: 1.02; }
+  .who {
+    font-size: calc(var(--u) * 4.6); text-transform: uppercase; color: #fff;
+    background: #1b2029; border: calc(var(--u) * 0.35) solid #55606f; border-radius: calc(var(--u) * 0.8);
+    padding: calc(var(--u) * 1.1) calc(var(--u) * 1.8);
+  }
+  .tag {
+    font-size: calc(var(--u) * 4.6); text-transform: uppercase; color: #ffe500;
+    background: #101216; border: calc(var(--u) * 0.35) solid #ffe500; border-radius: calc(var(--u) * 0.8);
+    padding: calc(var(--u) * 0.9) calc(var(--u) * 1.6);
+  }
+  .tag .pre { display: block; font-size: 0.62em; color: rgba(255, 255, 255, 0.7); text-transform: none; margin-bottom: calc(var(--u) * 0.3); }
+  .center {
+    font-family: "Anton", sans-serif; font-size: calc(var(--u) * 8.4); line-height: 1; white-space: nowrap; text-transform: uppercase;
+    color: #fff; background: #e52c2c; border-radius: calc(var(--u) * 0.8);
+    padding: calc(var(--u) * 1.4) calc(var(--u) * 2.8) calc(var(--u) * 1.2);
+    box-shadow: 0 calc(var(--u) * 0.8) calc(var(--u) * 3) rgba(0, 0, 0, 0.6);
+  }
+  .sub { font-size: calc(var(--u) * 5.2); color: #ffe500; white-space: nowrap; }
+  body.portrait .who, body.portrait .tag { font-size: calc(var(--u) * 5.2); }
+  body.portrait .center { font-size: calc(var(--u) * 10); }
+  body.portrait .sub { font-size: calc(var(--u) * 6.2); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="zoom"></div></div>
+<script type="module">
+// "bandos": two sides, each pointing at a different culprit — and both arrows end on the
+// same thing. Side A draws its arrow to its tag, side B to its tag, then both arrows run
+// on into one centre label that slams in, with a line under it.
+//
+// params: left/right {who, blames, pre?}, center {label, sub?}
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, chrome, boot, svgEl, div, beat, registerArrow } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const zoom = document.getElementById("zoom");
+const drawChrome = chrome(stage);
+const B = SPEC.beats;
+const sides = [SPEC.left, SPEC.right];
+const C = SPEC.center;
+
+// Anchors in % of the frame.
+const L = PORTRAIT
+  ? { who: [[26, 29], [74, 29]], tag: [[26, 45], [74, 45]], center: [50, 61], sub: [50, 68.5] }
+  : { who: [[14, 66], [86, 66]], tag: [[29, 34], [71, 34]], center: [50, 62], sub: [50, 75] };
+const px = ([x, y]) => ({ x: (x * W) / 100, y: (y * H) / 100 });
+
+// Beat plan: side A, side B, converge (both arrows land together), the line under it.
+const snap = (f) => beat(Math.max(1, Math.round(B * f)));
+// A short shot rounds bEnd and cEnd onto the same beat: the converge leg always keeps 3/4 of a beat.
+const aEnd = snap(0.22), bEnd = snap(0.42), cStart = bEnd + 0.25 * BEAT;
+const cEnd = Math.max(snap(0.6), cStart + 0.75 * BEAT), subAt = Math.max(snap(0.7), cEnd);
+const phases = [{ start: 0.45, end: aEnd }, { start: aEnd + 0.15, end: bEnd }];
+
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, zoom);
+const place = (el, [x, y]) => Object.assign(el.style, { left: `${x}%`, top: `${y}%` });
+
+const items = sides.map((s, i) => {
+  const path = svgEl("path", { fill: "none", stroke: COLORS.red, "stroke-width": 1.1 * U, "stroke-linecap": "round" }, svg);
+  const head = svgEl("path", { d: `M 0 0 L ${-3.2 * U} ${-1.9 * U} L ${-3.2 * U} ${1.9 * U} Z`, fill: COLORS.red }, svg);
+  const who = div("box who", s.who, zoom);
+  place(who, L.who[i]);
+  const tag = div("box tag", "", zoom);
+  if (s.pre) div("pre", s.pre, tag);
+  tag.append(document.createTextNode(s.blames));
+  place(tag, L.tag[i]);
+  return { s, path, head, who, tag, len: 0, mid: 0 };
+});
+const center = div("box center", C.label, zoom);
+place(center, L.center);
+items.forEach((it, i) => registerArrow({ name: `bando-${i}`, path: it.path, head: it.head, source: it.who, target: center, through: [it.tag] }));
+const sub = div("box sub", C.sub || "", zoom);
+place(sub, L.sub);
+if (!C.sub) sub.style.display = "none";
+
+// Geometry needs the boxes' real sizes, so it is built on the first frame (fonts are loaded).
+let built = false;
+function build() {
+  const cb = center.getBoundingClientRect();
+  items.forEach((it, i) => {
+    const wb = it.who.getBoundingClientRect();
+    const p0 = PORTRAIT ? { x: wb.left + wb.width / 2, y: wb.bottom } : { x: wb.left + wb.width / 2, y: wb.top };
+    const tg = px(L.tag[i]);
+    // Land on the edge the tag faces, square to it: straight down onto the top when the tag sits
+    // over the box, otherwise a turn into the side. A fixed side anchor left the tip hanging off
+    // a wide box, pointing past it.
+    const gap = 1.2 * U, inset = 5 * U;
+    const over = tg.x >= cb.left + inset && tg.x <= cb.right - inset;
+    const p2 = over ? { x: tg.x, y: cb.top - gap }
+      : { x: i === 0 ? cb.left - gap : cb.right + gap, y: cb.top + cb.height / 2 };
+    const c = over ? { x: tg.x, y: (tg.y + p2.y) / 2 } : { x: tg.x, y: p2.y };
+    it.path.setAttribute("d", `M ${p0.x} ${p0.y} L ${tg.x} ${tg.y} Q ${c.x} ${c.y} ${p2.x} ${p2.y}`);
+    it.len = it.path.getTotalLength();
+    it.path.setAttribute("stroke-dasharray", `${it.len} ${it.len}`);
+    it.mid = Math.hypot(tg.x - p0.x, tg.y - p0.y);   // arc length at the tag: the end of the straight leg
+  });
+  built = true;
+}
+
+const pop = (el, t0, base = "translate(-50%, -50%)") => {
+  const k = seg(t0[0], t0[1], 0.35);
+  el.style.opacity = clamp(k * 3);
+  el.style.transform = `${base} scale(${0.6 + 0.4 * ease.outBack(k)})`;
+};
+
+function render(t) {
+  if (!built) build();
+  drawChrome(t);
+  const since = t - cEnd;
+  const shake = since > 0 && since < 0.45 ? Math.sin(since * 70) * (1 - since / 0.45) * 0.8 * U : 0;
+  const push = 1 + 0.03 * ease.inOutCubic(seg(t, 0, T));
+  zoom.style.transform = `translate(${shake}px, 0) scale(${push})`;
+
+  items.forEach((it, i) => {
+    const ph = phases[i];
+    pop(it.who, [t, ph.start - 0.35]);
+    // First leg: who -> tag; second leg (both sides together): tag -> centre.
+    const k1 = ease.inOutCubic(seg(t, ph.start, ph.end - ph.start - 0.1));
+    const k2 = ease.inOutCubic(seg(t, cStart, cEnd - cStart));
+    const drawn = lerp(0, it.mid, k1) + lerp(0, it.len - it.mid, k2);
+    // The stroke stops inside the head, or its round cap pokes out past the tip.
+    it.path.setAttribute("stroke-dashoffset", it.len - Math.max(0, drawn - 1.6 * U));
+    it.path.setAttribute("opacity", drawn > 1 ? 1 : 0);
+    const p = it.path.getPointAtLength(drawn);
+    const q = it.path.getPointAtLength(Math.max(0, drawn - 2));
+    const ang = (Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI;
+    it.head.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${ang})`);
+    it.head.setAttribute("opacity", drawn > 1 ? 1 : 0);
+    pop(it.tag, [t, ph.end - 0.25]);
+  });
+
+  pop(center, [t, cEnd - 0.12]);
+  const sk = seg(t, cEnd - 0.12, 0.2);
+  const cs = sk < 1 ? lerp(2.2, 1, ease.outCubic(sk)) : 1 + 0.02 * Math.sin((t - cEnd) * Math.PI / BEAT);
+  center.style.transform = `translate(-50%, -50%) scale(${cs})`;
+  center.style.opacity = clamp(sk * 3);
+  const s = ease.outCubic(seg(t, subAt, 0.4));
+  sub.style.opacity = s;
+  sub.style.transform = `translate(-50%, calc(-50% + ${(1 - s) * 2 * U}px))`;
+}
+
+boot(render);
+</script>
+</body>
+</html>

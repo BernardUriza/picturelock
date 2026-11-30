@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>line</title>
+<style>
+  .val { position: absolute; font-family: "Anton", sans-serif; font-size: calc(var(--u) * 6); line-height: 1; white-space: nowrap; transform: translate(-50%, -100%); }
+  .first { font-size: calc(var(--u) * 4.2); color: rgba(255,255,255,.72); }
+  .name { display: block; font-family: "Barlow Condensed", sans-serif; font-weight: 700; font-size: .56em; line-height: 1.05; text-transform: uppercase; }
+  .xl { position: absolute; transform: translate(-50%, 0); font-size: calc(var(--u) * 3.6); color: rgba(255,255,255,.72); white-space: nowrap; }
+  .note {
+    position: absolute; transform: translate(-50%, -100%); text-align: center; white-space: pre-line;
+    background: #1b2029; border: calc(var(--u) * .3) solid #ffe500; color: #ffe500; border-radius: calc(var(--u) * .6);
+    padding: calc(var(--u) * .6) calc(var(--u) * 1.2); font-size: calc(var(--u) * 3.1); line-height: 1.04;
+  }
+  body.portrait .val { font-size: calc(var(--u) * 7.2); }
+  body.portrait .first { font-size: calc(var(--u) * 5); }
+  body.portrait .xl { font-size: calc(var(--u) * 4.2); }
+  body.portrait .note { font-size: calc(var(--u) * 3.8); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+// "line": a number over time. The line draws itself left to right, straight between the real data
+// points, and the head shows the last REAL point it passed (never an invented in-between
+// number). X is proportional: a gap of six years looks like six years. Y starts at 0 unless
+// the spec says otherwise, so a small rise cannot pass for a cliff.
+//
+// params: series [{name, points [[x, y], ...], accent?}] (1-3), unit?, ymin?, xfmt? ("year"),
+//         notes? [{x, label, series?}] (up to 3; yellow callouts on the line)
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, chrome, boot, fmtNum, decimalsOf, svgEl, div, beat } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const unit = SPEC.unit || "";
+const sep = !unit || /^[%°]/.test(unit) ? "" : " ";
+const series = SPEC.series;
+const pts = series.flatMap((s) => s.points);
+const xs = [...new Set(pts.map((p) => p[0]))].sort((a, b) => a - b);
+const xMin = xs[0], xMax = xs[xs.length - 1];
+const yMin = SPEC.ymin ?? 0, yMax = Math.max(...pts.map((p) => p[1]));
+const decimals = Math.max(...pts.map((p) => decimalsOf(p[1])));
+const fmt = (v) => fmtNum(v, decimals) + sep + unit;
+
+// Plot box. Px.
+const L = W * (PORTRAIT ? 0.13 : 0.1), R = W * (PORTRAIT ? 0.84 : 0.8);
+const TOP = H * (PORTRAIT ? 0.32 : 0.33), BOT = H * (PORTRAIT ? 0.66 : 0.84);
+if (xMax <= xMin || yMax <= yMin) throw new RangeError("line: nothing to draw (x or y never changes)");
+const xOf = (x) => lerp(L, R, (x - xMin) / (xMax - xMin));
+const yOf = (y) => lerp(BOT, TOP, (y - yMin) / (yMax - yMin));
+
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, stage);
+const clip = svgEl("clipPath", { id: "reveal" }, svgEl("defs", {}, svg));
+const clipRect = svgEl("rect", { x: 0, y: 0, width: 0, height: H }, clip);
+const base = svgEl("line", { x1: L, x2: R, y1: BOT, y2: BOT, stroke: "#55606f", "stroke-width": 0.5 * U, "stroke-linecap": "round" }, svg);
+const palette = [COLORS.red, "#e8ebf0", COLORS.water];
+const lastOf = (a) => a[a.length - 1];
+
+// X labels: the ends, plus every note's x when it fits.
+const xLabel = (x) => String(x);
+const labelled = [...new Set([xMin, xMax, ...(SPEC.notes || []).map((n) => n.x)])].sort((a, b) => a - b);
+const xLabels = labelled.map((x) => {
+  const e = div("xl", xLabel(x), stage);
+  Object.assign(e.style, { left: `${xOf(x)}px`, top: `${BOT + 1.4 * U}px` });
+  return e;
+});
+
+const lines = series.map((s, i) => {
+  const color = s.accent || palette[i % palette.length];
+  const d = s.points.map((p, j) => `${j ? "L" : "M"} ${xOf(p[0])} ${yOf(p[1])}`).join(" ");
+  const path = svgEl("path", { d, fill: "none", stroke: color, "stroke-width": 0.9 * U, "stroke-linejoin": "round", "stroke-linecap": "round", "clip-path": "url(#reveal)" }, svg);
+  const dots = s.points.map((p) => svgEl("circle", { cx: xOf(p[0]), cy: yOf(p[1]), r: 1.05 * U, fill: color, "clip-path": "url(#reveal)" }, svg));
+  const head = svgEl("circle", { r: 1.7 * U, fill: color }, svg);
+  const first = div("val first", fmt(s.points[0][1]), stage);
+  Object.assign(first.style, { left: `${xOf(s.points[0][0])}px`, top: `${yOf(s.points[0][1]) - 2.2 * U}px`, transform: "translate(-25%, -100%)" });
+  const val = div("val", "", stage);
+  val.style.color = color;
+  const number = document.createElement("span");
+  const name = document.createElement("span");
+  name.className = "name";
+  name.textContent = series.length > 1 ? s.name : "";
+  val.append(name, number);
+  return { s, color, head, first, val, number, name };
+});
+
+const notes = (SPEC.notes || []).map((n) => {
+  const s = series[n.series ?? 0];
+  if (n.x < s.points[0][0] || n.x > lastOf(s.points)[0]) throw new RangeError(`line: note at x=${n.x} is off its series`);
+  const y = yAt(s.points, n.x);
+  const stem = svgEl("line", { x1: xOf(n.x), x2: xOf(n.x), y1: yOf(y), y2: yOf(y), stroke: COLORS.yellow, "stroke-width": 0.4 * U }, svg);
+  const box = div("note", n.label, stage);
+  return { n, y, stem, box, x: xOf(n.x) };
+});
+
+function yAt(points, x) {
+  for (let i = 1; i < points.length; i++) {
+    if (x <= points[i][0]) {
+      const [a, b] = [points[i - 1], points[i]];
+      return lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
+    }
+  }
+  return lastOf(points)[1];
+}
+
+const drawStart = beat(1), drawDur = beat(Math.max(2, SPEC.beats - 3));
+// Notes stand clear of the line above their point, held inside the frame.
+let placed = false;
+function place() {
+  placed = true;
+  notes.forEach((no) => {
+    const w = no.box.offsetWidth, h = no.box.offsetHeight;
+    const cx = Math.min(W - w / 2 - 2 * U, Math.max(w / 2 + 2 * U, no.x));
+    // Clear of the line anywhere under the box, not just at its own x.
+    const under = series[no.n.series ?? 0].points;
+    const samples = [-w / 2, 0, w / 2].map((dx) => (cx + dx - L) / (R - L) * (xMax - xMin) + xMin);
+    const highest = Math.min(yOf(no.y), ...samples.filter((x) => x >= under[0][0] && x <= lastOf(under)[0]).map((x) => yOf(yAt(under, x))));
+    no.top = Math.max(H * (PORTRAIT ? 0.26 : 0.26) + h, highest - 4.5 * U);
+    Object.assign(no.box.style, { left: `${cx}px`, top: `${no.top}px` });
+  });
+}
+
+function render(t) {
+  if (!placed) place();
+  drawChrome(t);
+  const appear = ease.outCubic(seg(t, 0.2, 0.5));
+  base.setAttribute("opacity", appear);
+  xLabels.forEach((e) => { e.style.opacity = appear; });
+  const k = ease.inOutCubic(seg(t, drawStart, drawDur));
+  const xNow = lerp(xMin, xMax, k), px = xOf(xNow);
+  clipRect.setAttribute("width", px + 2 * U);
+  lines.forEach((l, i) => {
+    const pp = l.s.points;
+    const started = xNow >= pp[0][0] && t >= drawStart;
+    const x = Math.min(xNow, lastOf(pp)[0]);
+    const y = started ? yAt(pp, Math.max(x, pp[0][0])) : pp[0][1];
+    l.head.setAttribute("cx", xOf(Math.max(x, pp[0][0])));
+    l.head.setAttribute("cy", yOf(y));
+    l.head.setAttribute("opacity", appear);
+    l.first.style.opacity = ease.outCubic(seg(t, drawStart - 0.3, 0.3));
+    // The head's number is the last real point it has passed, and appears once it leaves the first.
+    const passed = pp.filter((p) => p[0] <= x + 1e-9);
+    const cur = lastOf(passed.length ? passed : [pp[0]]);
+    l.number.textContent = fmt(cur[1]);
+    const shown = passed.length > 1;
+    l.val.style.opacity = shown ? 1 : 0;
+    const cx = xOf(Math.max(x, pp[0][0]));
+    Object.assign(l.val.style, { left: `${Math.min(cx, W - l.val.offsetWidth / 2 - 2 * U)}px`, top: `${yOf(y) - 2.4 * U}px` });
+  });
+  notes.forEach((no) => {
+    const s = drawStart + (drawDur * (no.n.x - xMin)) / (xMax - xMin);
+    const pop = seg(t, s, 0.3);
+    no.box.style.opacity = pop > 0 ? 1 : 0;
+    no.box.style.transform = `translate(-50%, -100%) scale(${0.7 + 0.3 * ease.outBack(pop)})`;
+    no.stem.setAttribute("opacity", pop > 0 ? 1 : 0);
+    no.stem.setAttribute("y2", no.top);
+  });
+}
+
+boot(render);
+</script>
+</body>
+</html>

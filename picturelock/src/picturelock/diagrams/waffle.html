@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>waffle</title>
+<style>
+  .group { position: absolute; display: flex; align-items: center; gap: calc(var(--u) * 1.8); }
+  .group .swatch { flex: none; width: calc(var(--u) * 3.4); height: calc(var(--u) * 3.4); border-radius: calc(var(--u) * .5); }
+  .group .n { flex: none; font-family: "Anton", sans-serif; font-size: calc(var(--u) * 12); line-height: 1; }
+  .group .txt { font-size: calc(var(--u) * 5); line-height: 1.04; white-space: pre-line; text-transform: uppercase; }
+  body.portrait .group .n { font-size: calc(var(--u) * 9); }
+  body.portrait .group .txt { font-size: calc(var(--u) * 4.4); }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+// "waffle": "de cada N". A grid of squares fills group by group, each with its count and label;
+// the last group is the point and is the red one. Squares can be counted: nobody misreads
+// an area, which is why this beats a pie for "17 de cada 100".
+//
+// params: of? (100), perRow? (10), groups [{count, label, show?, color?}]; show replaces the
+//         printed number (the receipt's own "17 %"), color overrides the group's colour, at
+//         (beat) lands the group on the word that names it (give it on every group or none).
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, chrome, boot, svgEl, div, beat, fmtNum } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const legendGap = PORTRAIT ? 11.5 * U : 17 * U;
+const legendX = PORTRAIT ? W * 0.1 : W * 0.54;
+const legendTop = PORTRAIT ? H * 0.74 - SPEC.groups.length * legendGap : H * 0.3;
+const of = SPEC.of ?? 100, perRow = SPEC.perRow ?? 10;
+const rowsN = Math.ceil(of / perRow);
+const groups = SPEC.groups;
+const palette = ["#e8ebf0", COLORS.water, COLORS.yellow];
+const colorOf = (g, i) => g.color || (i === groups.length - 1 ? COLORS.red : palette[i % palette.length]);
+
+// 16:9: grid left, legend right. 9:16: grid above, legend below. Px. The cells are built on the
+// first frame, under the title's real height: a four-line title must never sit on the grid.
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, stage);
+let cells = [], pitch = 0, size = 0, gx = 0, gy = 0;
+function buildGrid() {
+  const titleBottom = stage.querySelector(".title").offsetTop + stage.querySelector(".title").offsetHeight;
+  const y = Math.max(H * (PORTRAIT ? 0.235 : 0.27), titleBottom + 2.5 * U);
+  const bottom = PORTRAIT ? legendTop - 2 * U : H * 0.92;
+  const box = PORTRAIT ? { x: W * 0.14, y, w: W * 0.72, h: bottom - y } : { x: W * 0.08, y, w: W * 0.4, h: bottom - y };
+  pitch = Math.min(box.w / perRow, box.h / rowsN);
+  size = pitch * 0.86;
+  gx = box.x + (box.w - pitch * perRow) / 2;
+  gy = box.y + (box.h - pitch * rowsN) / 2;
+  cells = [...Array(of).keys()].map((i) => svgEl("rect", {
+    x: gx + (i % perRow) * pitch, y: gy + Math.floor(i / perRow) * pitch, width: size, height: size, rx: size * 0.14, fill: COLORS.track,
+  }, svg));
+}
+const cx = (i) => gx + (i % perRow) * pitch + size / 2, cy = (i) => gy + Math.floor(i / perRow) * pitch + size / 2;
+
+// Each group gets time for its share, but never less than a beat: a group of 3 must be seen.
+const start = beat(1), end = beat(SPEC.beats - 1);
+const total = groups.reduce((a, g) => a + g.count, 0);
+const avail = end - start - groups.length * BEAT;
+if (avail < 0 && groups[0].at === undefined) throw new RangeError(`waffle: ${groups.length} groups need at least ${groups.length + 2} beats`);
+let at = 0, cursor = start;
+const plan = groups.map((g, i) => {
+  const next = groups[i + 1]?.at ?? SPEC.beats - 0.5;
+  const dur = g.at !== undefined ? (next - g.at) * BEAT : BEAT + (avail * g.count) / total;
+  const p = { g, i, first: at, count: g.count, start: g.at !== undefined ? beat(g.at) : cursor, dur, color: colorOf(g, i) };
+  at += g.count; cursor += dur;
+  return p;
+});
+
+plan.forEach((p, i) => {
+  const row = div("group", "", stage);
+  const sw = div("swatch", "", row);
+  sw.style.background = p.color;
+  const n = div("n", p.g.show ?? fmtNum(p.g.count), row);
+  n.style.color = p.color;
+  div("txt", p.g.label, row);
+  Object.assign(row.style, { left: `${legendX}px`, top: `${legendTop + i * legendGap}px`, maxWidth: `${W - legendX - 3 * U}px` });
+  p.row = row;
+});
+
+function render(t) {
+  if (!cells.length) buildGrid();
+  drawChrome(t);
+  const appear = ease.outCubic(seg(t, 0.1, 0.5));
+  cells.forEach((c) => {
+    c.setAttribute("fill", COLORS.track);
+    c.setAttribute("opacity", appear);
+    c.removeAttribute("transform");
+  });
+  plan.forEach((p) => {
+    const inner = p.dur * 0.8 / p.count;       // squares land in order within the group's window
+    for (let j = 0; j < p.count; j++) {
+      const s = p.start + j * inner;
+      const k = seg(t, s, 0.22);
+      if (k <= 0) continue;
+      const i = p.first + j, sc = 0.6 + 0.4 * ease.outBack(k);
+      cells[i].setAttribute("fill", p.color);
+      cells[i].setAttribute("transform", `translate(${cx(i)} ${cy(i)}) scale(${sc}) translate(${-cx(i)} ${-cy(i)})`);
+    }
+    const r = seg(t, p.start, 0.35);
+    p.row.style.opacity = ease.outCubic(r);
+    p.row.style.transform = `translateX(${(1 - ease.outCubic(r)) * 3 * U}px)`;
+  });
+}
+
+boot(render);
+</script>
+</body>
+</html>

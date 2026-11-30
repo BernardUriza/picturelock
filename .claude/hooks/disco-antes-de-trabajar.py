@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Guard: measure the internal disk before heavy work, and say it at session start.
+
+On 2026-11-04 the internal disk filled up mid-session, with renders and a 2.9 GB download,
+and Claude Code lost every command, because each one writes a temp file there first.
+Bernard: «no puedes pinche revisar el puto volumen antes de trabajar».
+
+PreToolUse (Bash): blocks (exit 2) a download, render or voice take when `/` has less than
+MIN_FREE_GIB free. SessionStart: prints the free space, and the way out if it is low.
+It fails open: a bug here must never be what stops the session.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sys
+
+MIN_FREE_GIB = 20
+ARCHIVE = "/Volumes/Archivo/videopipe-archivo"
+RECIPE = (
+    f"Mueve lo ya público a {ARCHIVE} (build_<id>, recordings_<id>, $VIDEOPIPE_PRIVATE/<id>): "
+    "copia con rsync, compara por SHA-256 y solo entonces borra lo local. Regla: .claude/rules/private/disco.md. "
+    "No se lo pidas a Bernard."
+)
+
+# Commands that write gigabytes to the internal disk. Quoted text is stripped first, so a
+# commit message or a grep pattern that merely names one does not count.
+HEAVY = re.compile(
+    r"""(?x)
+    \b(?:yt-dlp|ffmpeg|arbor_take\.sh|stills_to_clips\.py|render_target\.py|music_from_shots\.py)\b
+    | \bpicturelock\s+(?:run|concat|mix-audio|loudnorm|burn-subtitles|assemble|diagram|mascot|split-take|thumbnail)\b
+    | \bgallery\s+(?:fetch-commons|add-commons)\b
+    | \bcli\.py\s+(?:sculpture|cue)\b
+    | \b(?:bash|sh|zsh)\s+[^|;&]*-render\.sh\b
+    """
+)
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+
+
+def free_gib() -> float:
+    return shutil.disk_usage("/").free / 2**30
+
+
+def is_heavy(command: str) -> bool:
+    return bool(HEAVY.search(QUOTED.sub(" ", command)))
+
+
+def main() -> int:
+    event = json.load(sys.stdin)
+    free = free_gib()
+    if event.get("hook_event_name") == "SessionStart":
+        print(f"Disco interno: {free:.1f} GiB libres (mínimo para trabajar: {MIN_FREE_GIB}).")
+        if free < MIN_FREE_GIB:
+            print(f"POR DEBAJO DEL MÍNIMO. Libera antes de cualquier otra cosa. {RECIPE}")
+        return 0
+    if event.get("tool_name") != "Bash" or free >= MIN_FREE_GIB:
+        return 0
+    if is_heavy(event.get("tool_input", {}).get("command", "")):
+        print(
+            f"BLOQUEADO: el disco interno tiene {free:.1f} GiB libres y este comando descarga o "
+            f"renderiza (mínimo {MIN_FREE_GIB} GiB). Lleno, Claude pierde todos sus comandos. {RECIPE}",
+            file=sys.stderr,
+        )
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:  # fail open, on purpose: see the docstring
+        print(f"disco-antes-de-trabajar: {error}", file=sys.stderr)
+        sys.exit(0)

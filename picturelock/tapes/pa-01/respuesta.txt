@@ -1,0 +1,3 @@
+videopipe es un flujo de dos pasadas para hacer videos: primero grabas la imagen en silencio y después la voz, para no tener que clavar las dos en una sola toma.
+Son tres piezas que se hablan por archivos y no por APIs: autorecorder graba el producto con Playwright y ffmpeg, picturelock (CLI en Python) corta, mezcla, masteriza y subtitula, y recorder (React) graba la voz frase por frase en el navegador.
+Hoy es además la fábrica del canal PlusvalíaLeaks: corpus de investigación con recibos, guion editorial, y largos y Shorts satíricos con insertos de políticos, diagramas, música de unborn.app y la voz de Arbor.

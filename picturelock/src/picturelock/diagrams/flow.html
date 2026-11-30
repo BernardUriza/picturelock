@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>flow</title>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+// "flow": a chain of 2–6 nodes joined by pipes, one of them highlighted.
+// 16:9 lays the chain left -> right, 9:16 top -> bottom (labels to the right).
+//
+// params: nodes [{label, sub?, icon?}], highlight? {node, badge, sub?, taint?, at?}
+//   taint (default true): everything downstream of the highlighted node turns
+//   "dirty" — the contamination travels with the flow.
+//   at (beat): the badge lands on the word that names it instead of right after the reveal.
+import { SPEC, W, H, T, U, PORTRAIT, COLORS, ease, seg, mixColor, chrome, boot, registerArrow, beat } from "./runtime.js";
+import { ICONS } from "./icons.js";
+
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.append(e);
+  return e;
+};
+
+const stage = document.getElementById("stage");
+const drawChrome = chrome(stage);
+const nodes = SPEC.nodes;
+const n = nodes.length;
+const hl = SPEC.highlight || null;
+const taint = hl ? hl.taint !== false : false;
+
+// Layout ----------------------------------------------------------------
+const R = (PORTRAIT ? 6 : 6.2) * U;   // node radius
+const pos = nodes.map((_, i) => {
+  const k = n === 1 ? 0.5 : i / (n - 1);
+  return PORTRAIT
+    ? { x: W * 0.2, y: H * (0.24 + 0.34 * k) }   // last node + badge end above the burned phone caption (~0.70 H), 25-nov
+    : { x: W * (0.12 + 0.76 * k), y: H * 0.55 };
+});
+
+// Timeline (seconds), scaled to the shot ------------------------------------
+const t0 = 0.5;
+const revealEnd = Math.min(T * (hl ? 0.55 : 0.75), t0 + n * 0.8);
+const step = (revealEnd - t0) / n;
+const appear = nodes.map((_, i) => t0 + i * step);
+const hStart = hl && hl.at !== undefined ? beat(hl.at) : revealEnd + 0.15;
+const tintAt = (i) => hStart + 0.35 + Math.max(0, i - hl.node) * 0.3;   // node i, i >= hl.node
+
+const svg = el("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, stage);
+
+// Pipes: a dark track, the water drawn along it, and moving flow dashes on top.
+const pipes = [];
+for (let i = 0; i < n - 1; i++) {
+  const a = pos[i], b = pos[i + 1];
+  const [dx, dy] = PORTRAIT ? [0, R + 1.2 * U] : [R + 1.2 * U, 0];
+  const d = `M ${a.x + dx} ${a.y + dy} L ${b.x - dx} ${b.y - dy}`;
+  const len = Math.hypot(b.x - a.x - 2 * dx, b.y - a.y - 2 * dy);
+  const track = el("path", { d, stroke: COLORS.track, "stroke-width": 2.6 * U, "stroke-linecap": "round", fill: "none" }, svg);
+  const water = el("path", { d, stroke: COLORS.water, "stroke-width": 1.4 * U, "stroke-linecap": "round", fill: "none",
+    "stroke-dasharray": `${len} ${len}` }, svg);
+  const flow = el("path", { d, stroke: "#ffffff", "stroke-opacity": 0.55, "stroke-width": 0.7 * U, "stroke-linecap": "round",
+    fill: "none", "stroke-dasharray": `${0.2 * U} ${3 * U}` }, svg);
+  // The tip says which way it runs: the flow dashes alone only do once the pipe has filled.
+  const ang = PORTRAIT ? 90 : 0;
+  const head = el("path", { d: `M 0 0 L ${-2.6 * U} ${-1.7 * U} L ${-2.6 * U} ${1.7 * U} Z`, fill: COLORS.water, opacity: 0,
+    transform: `translate(${b.x - dx} ${b.y - dy}) rotate(${ang})` }, svg);
+  pipes.push({ track, water, flow, len, head });
+}
+
+// Nodes: a disc, a coloured ring, the icon, the label.
+const items = nodes.map((node, i) => {
+  const g = el("g", {}, svg);
+  const pulse = el("circle", { r: R, fill: "none", stroke: COLORS.red, "stroke-width": 0.8 * U, opacity: 0 }, g);
+  const disc = el("circle", { r: R, fill: COLORS.panel, stroke: COLORS.water, "stroke-width": 0.9 * U }, g);
+  const s = (R * 1.3) / 100;
+  const icon = el("path", { d: ICONS[node.icon] || ICONS.drop, fill: "none", stroke: COLORS.white,
+    "stroke-width": 6.5, "stroke-linecap": "round", "stroke-linejoin": "round",
+    transform: `scale(${s}) translate(-50 -50)` }, g);
+  const label = document.createElement("div");
+  label.className = "label";
+  // "\n" is a 16:9 line-break hint; in 9:16 the label runs to the right on one line.
+  label.textContent = PORTRAIT ? node.label.replace(/\s*\n\s*/g, " ") : node.label;
+  if (node.sub) {
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = node.sub;
+    label.append(sub);
+  }
+  stage.append(label);
+  return { g, pulse, disc, icon, label };
+});
+
+// Highlight: a red badge pointing at the node, contamination flowing in.
+let badge = null, inflow = null, inflowHead = null;
+if (hl) {
+  badge = document.createElement("div");
+  badge.className = "badge";
+  badge.textContent = PORTRAIT ? (hl.badge || "").replace(/\s*\n\s*/g, " ") : hl.badge || "";
+  if (hl.sub) {
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    sub.textContent = hl.sub;
+    badge.append(sub);
+  }
+  stage.append(badge);
+  const p = pos[hl.node];
+  // 16:9: badge above the node, the inflow drops straight down into it.
+  // 9:16: badge right of the node under its label, the inflow comes in from the right.
+  inflow = el("path", { stroke: COLORS.dirty, "stroke-width": 1.3 * U, "stroke-linecap": "round", fill: "none",
+    "stroke-dasharray": `${0.9 * U} ${1.4 * U}` }, svg);
+  inflowHead = el("path", { d: `M 0 0 L ${-2.4 * U} ${-1.6 * U} L ${-2.4 * U} ${1.6 * U} Z`, fill: COLORS.dirty }, svg);
+  badge._anchor = PORTRAIT ? { x: p.x + R + 3 * U, y: p.y + 1.2 * U } : { x: p.x, y: p.y - R - 9.6 * U };
+}
+pipes.forEach((pp, i) => registerArrow({ name: `tubo-${i}`, path: pp.water, head: pp.head, source: items[i].disc, target: items[i + 1].disc }));
+if (hl) registerArrow({ name: "entrada", path: inflow, head: inflowHead, source: badge, target: items[hl.node].disc });
+
+// The inflow runs from the badge's real edge to the node's rim, so it needs the badge's size.
+let built = false;
+function build() {
+  if (hl) {
+    const p = pos[hl.node], a = badge._anchor;
+    const from = PORTRAIT ? { x: a.x, y: a.y + badge.offsetHeight / 2 } : { x: a.x, y: a.y };
+    const dist = Math.hypot(from.x - p.x, from.y - p.y), rim = R + 1.0 * U;
+    const to = { x: p.x + ((from.x - p.x) * rim) / dist, y: p.y + ((from.y - p.y) * rim) / dist };
+    const ang = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
+    // The dashes stop inside the head.
+    const k = Math.max(0, 1 - (1.8 * U) / Math.max(1, dist - rim));
+    inflow.setAttribute("d", `M ${from.x} ${from.y} L ${from.x + (to.x - from.x) * k} ${from.y + (to.y - from.y) * k}`);
+    inflowHead.setAttribute("transform", `translate(${to.x} ${to.y}) rotate(${ang})`);
+  }
+  built = true;
+}
+
+// Frame -----------------------------------------------------------------
+function render(t) {
+  if (!built) build();
+  drawChrome(t);
+  items.forEach((it, i) => {
+    const k = seg(t, appear[i], 0.5);
+    const sc = 0.001 + ease.outBack(k);
+    it.g.setAttribute("transform", `translate(${pos[i].x} ${pos[i].y}) scale(${sc})`);
+    it.g.setAttribute("opacity", Math.min(1, k * 2));
+    const lk = ease.outCubic(seg(t, appear[i] + 0.15, 0.45));
+    const p = pos[i];
+    const lift = (1 - lk) * 2 * U;
+    if (PORTRAIT) {
+      const y = hl && i === hl.node ? p.y - 4.2 * U : p.y;
+      Object.assign(it.label.style, { left: `${p.x + R + 3 * U}px`, top: `${y + lift}px` });
+    } else {
+      Object.assign(it.label.style, { left: `${p.x}px`, top: `${p.y + R + 2.6 * U + lift}px` });
+    }
+    it.label.style.opacity = lk;
+
+    let ring = COLORS.water;
+    if (hl && i === hl.node) {
+      ring = mixColor(COLORS.water, COLORS.red, seg(t, hStart, 0.3));
+      const ph = t > hStart ? ((t - hStart) % 1.2) / 1.2 : 0;
+      it.pulse.setAttribute("r", R * (1 + 0.45 * ease.outCubic(ph)));
+      it.pulse.setAttribute("opacity", t > hStart ? 0.8 * (1 - ph) : 0);
+    } else if (taint && i > hl.node) {
+      ring = mixColor(COLORS.water, COLORS.dirty, seg(t, tintAt(i), 0.5));
+    }
+    it.disc.setAttribute("stroke", ring);
+  });
+
+  pipes.forEach((pp, i) => {
+    const k = ease.inOutCubic(seg(t, appear[i] + 0.25, step));
+    pp.water.setAttribute("stroke-dashoffset", pp.len * (1 - k));
+    pp.water.setAttribute("opacity", k > 0 ? 1 : 0);   // a zero-length dash still draws its round cap
+    pp.track.setAttribute("opacity", Math.min(1, seg(t, appear[i], 0.3)));
+    pp.flow.setAttribute("opacity", k >= 1 ? 1 : 0);
+    pp.head.setAttribute("opacity", ease.outCubic(seg(k, 0.85, 0.15)));
+    pp.flow.setAttribute("stroke-dashoffset", -t * 9 * U);
+    if (taint && i >= hl.node) {
+      const tint = mixColor(COLORS.water, COLORS.dirty, seg(t, tintAt(i) + 0.15, 0.5));
+      pp.water.setAttribute("stroke", tint);
+      pp.head.setAttribute("fill", tint);
+    }
+  });
+
+  if (hl) {
+    const k = seg(t, hStart, 0.45);
+    const a = badge._anchor;
+    const sc = 0.6 + 0.4 * ease.outBack(k);
+    badge.style.left = `${a.x}px`;
+    badge.style.top = `${a.y}px`;
+    badge.style.transform = PORTRAIT ? `translate(0, 0) scale(${sc})` : `translate(-50%, -100%) scale(${sc})`;
+    badge.style.transformOrigin = PORTRAIT ? "0% 0%" : "50% 100%";
+    badge.style.opacity = Math.min(1, k * 2);
+    const ik = ease.outCubic(seg(t, hStart + 0.2, 0.4));
+    inflow.setAttribute("opacity", ik);
+    inflowHead.setAttribute("opacity", ik);
+    inflow.setAttribute("stroke-dashoffset", t * 6 * U);
+  }
+}
+
+boot(render);
+</script>
+</body>
+</html>

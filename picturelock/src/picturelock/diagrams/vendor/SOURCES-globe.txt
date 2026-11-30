@@ -1,0 +1,4 @@
+countries-110m.json: Natural Earth 1:110m admin-0 countries (public domain), via globe.gl example dataset; France/Norway ISO fixed, Antarctica dropped, coords rounded to 0.01.
+earth-night.jpg: NASA Black Marble (public domain), via three-globe@2.45.6 example/img.
+mx-states-10m.json: Natural Earth 1:10m admin-1 states (public domain), Mexico only; MX-DIF renamed CMX (Ciudad de México), the unnamed MX-X01~ dropped, vertices thinned at 0.03 deg, islets under 0.004 deg2 dropped.
+cdmx-alcaldias.json: INEGI, Marco Geoestadístico, límites de las 16 alcaldías de la Ciudad de México, via datos.cdmx.gob.mx dataset «alcaldias» (CC BY 4.0; credit INEGI on screen or in the description); 3-letter keys added (XOC, IZT, TLH…), vertices thinned at 0.0012 deg, coords rounded to 0.0001.

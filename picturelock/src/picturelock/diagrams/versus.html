@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>versus</title>
+<style>
+  #zoom { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .side {
+    position: absolute; transform: translate(-50%, -50%); width: 42%;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  body.portrait .side { width: 86%; }
+  body.portrait .num { font-size: calc(var(--u) * 16); }
+  .pre { font-size: calc(var(--u) * 3.6); color: rgba(255, 255, 255, 0.62); text-transform: uppercase; letter-spacing: 0.04em; }
+  .num {
+    font-family: "Anton", sans-serif; font-size: calc(var(--u) * 19); line-height: 1.08;
+    white-space: nowrap; transform-origin: 50% 60%;
+  }
+  .meter { width: 82%; height: calc(var(--u) * 1.6); background: #2b3340; border-radius: calc(var(--u) * 0.8);
+           margin: calc(var(--u) * 1.2) 0 calc(var(--u) * 2.2); overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: calc(var(--u) * 0.8); }
+  .who { font-size: calc(var(--u) * 4.6); line-height: 1.05; text-transform: uppercase; white-space: pre-line; }
+  .when { font-size: calc(var(--u) * 3.4); color: rgba(255, 255, 255, 0.62); margin-top: calc(var(--u) * 0.6); }
+  .divider { position: absolute; background: rgba(255, 255, 255, 0.18); }
+  .stamp {
+    position: absolute; left: 50%; top: 80%; transform: translate(-50%, -50%);
+    font-family: "Anton", sans-serif; font-size: calc(var(--u) * 6.4); line-height: 1; white-space: nowrap;
+    color: #fff; background: #e52c2c; padding: calc(var(--u) * 1.2) calc(var(--u) * 2.6) calc(var(--u) * 1.1);
+    border: calc(var(--u) * 0.5) solid #ffe500; border-radius: calc(var(--u) * 0.7);
+    letter-spacing: 0.02em; text-transform: uppercase; box-shadow: 0 calc(var(--u) * 0.8) calc(var(--u) * 3) rgba(0,0,0,0.6);
+  }
+  body.portrait .stamp { top: 43.5%; font-size: calc(var(--u) * 5.3); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="zoom"></div></div>
+<script type="module">
+// "versus": two numbers about the same thing, side by side (16:9) or stacked (9:16).
+// Both count up from 0 with a meter proportional to the value; the second lands on its
+// beat, then a stamp slams in over them. One idea: the two numbers don't agree.
+//
+// params: left/right {value, pre?, suffix?, who, when?, accent? ("red"|"yellow"|"white")}
+//         stamp (text)
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, chrome, boot, fmtNum, decimalsOf, div, beat } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const zoom = document.getElementById("zoom");
+const drawChrome = chrome(stage);
+const B = SPEC.beats;
+const sides = [SPEC.left, SPEC.right];
+const max = Math.max(...sides.map((s) => s.value));
+const ACCENT = { red: COLORS.red, yellow: COLORS.yellow, white: "#e8ebf0" };
+
+// Beat plan: left lands, right lands, stamp — each on a beat, the rest is hold.
+const leftLand = beat(Math.max(2, Math.round(B * 0.3)));
+const rightLand = leftLand + beat(Math.max(1, Math.round(B * 0.2)));
+const stampAt = rightLand + beat(1);
+const starts = [0.35, leftLand + 0.1];
+const lands = [leftLand, rightLand];
+
+const pos = PORTRAIT ? [{ x: 50, y: 32 }, { x: 50, y: 56.5 }]  // lower box ends above the burned phone caption (~0.70 H), 25-nov
+  : [{ x: 26, y: 47 }, { x: 74, y: 47 }];
+
+const divider = div("divider", "", zoom);
+if (PORTRAIT) Object.assign(divider.style, { left: "12%", width: "76%", top: "45%", height: "2px" });
+else Object.assign(divider.style, { left: "50%", width: "2px", top: "26%", height: "44%" });
+
+const items = sides.map((s, i) => {
+  const box = div("side", "", zoom);
+  Object.assign(box.style, { left: `${pos[i].x}%`, top: `${pos[i].y}%` });
+  const pre = div("pre", s.pre || "", box);
+  if (!s.pre) pre.style.visibility = "hidden";
+  const num = div("num", "0", box);
+  const color = ACCENT[s.accent || (i === 1 ? "red" : "white")] || ACCENT.white;
+  num.style.color = color;
+  const meter = div("meter", "", box);
+  const fill = div("fill", "", meter);
+  fill.style.background = color;
+  const who = div("who", s.who || "", box);
+  const when = div("when", s.when || "", box);
+  if (!s.when) when.style.display = "none";
+  return { s, box, pre, num, fill, who, when };
+});
+
+const stamp = div("stamp", SPEC.stamp || "", stage);
+
+function render(t) {
+  drawChrome(t);
+  // A slow push-in keeps the hold alive; a short shake when the stamp lands.
+  const push = 1 + 0.035 * ease.inOutCubic(seg(t, 0, T));
+  const since = t - stampAt;
+  const shake = since > 0 && since < 0.45 ? Math.sin(since * 70) * (1 - since / 0.45) * 0.9 * U : 0;
+  zoom.style.transform = `translate(${shake}px, ${shake * 0.4}px) scale(${push})`;
+  divider.style.opacity = 0.9 * ease.outCubic(seg(t, 0.2, 0.6));
+
+  items.forEach((it, i) => {
+    const appear = ease.outCubic(seg(t, starts[i] - 0.25, 0.4));
+    it.box.style.opacity = appear;
+    it.box.style.transform = `translate(-50%, calc(-50% + ${(1 - appear) * 3 * U}px))`;
+    const k = ease.outCubic(seg(t, starts[i], lands[i] - starts[i]));
+    it.num.textContent = fmtNum(it.s.value * k, decimalsOf(it.s.value)) + (it.s.suffix || "");
+    it.fill.style.width = `${(100 * it.s.value * k) / max}%`;
+    // Landing punch: the number pops 14% and settles.
+    const p = seg(t, lands[i], 0.3);
+    const punch = p > 0 && p < 1 ? 0.14 * Math.sin(Math.PI * p) * (1 - p) : 0;
+    it.num.style.transform = `scale(${1 + punch})`;
+    // Labels arrive with the landing, so the eye reads number, then who.
+    const lk = ease.outCubic(seg(t, lands[i] - 0.2, 0.4));
+    it.who.style.opacity = lk;
+    it.when.style.opacity = lk;
+  });
+
+  const sk = seg(t, stampAt, 0.2);
+  const sc = sk < 1 ? lerp(2.4, 1, ease.outCubic(sk)) : 1 + 0.02 * Math.sin((t - stampAt) * 2 * Math.PI / (2 * BEAT));
+  stamp.style.opacity = clamp(sk * 3);
+  stamp.style.transform = `translate(-50%, -50%) rotate(-4deg) scale(${sc})`;
+}
+
+boot(render);
+</script>
+</body>
+</html>

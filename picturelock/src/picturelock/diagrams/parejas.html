@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="theme.css">
+<title>parejas</title>
+<style>
+  #zoom { position: absolute; inset: 0; transform-origin: 50% 55%; }
+  .box { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; }
+  .who {
+    font-size: calc(var(--u) * 3.3); text-transform: uppercase; color: #fff;
+    background: #1b2029; border: calc(var(--u) * 0.28) solid #55606f; border-radius: calc(var(--u) * 0.6);
+    padding: calc(var(--u) * 0.55) calc(var(--u) * 1.1) calc(var(--u) * 0.45);
+  }
+  .act {
+    font-size: calc(var(--u) * 2.35); color: #ffe500;
+    background: rgba(16, 18, 22, 0.92); padding: calc(var(--u) * 0.25) calc(var(--u) * 0.7) calc(var(--u) * 0.15);
+    border-radius: calc(var(--u) * 0.4);
+  }
+  .act.dim { color: rgba(255, 255, 255, 0.4); letter-spacing: 0.1em; }
+  .center {
+    font-family: "Anton", sans-serif; font-size: calc(var(--u) * 7.2); text-transform: uppercase;
+    color: #fff; background: #e52c2c; border-radius: calc(var(--u) * 0.8);
+    padding: calc(var(--u) * 1.2) calc(var(--u) * 2.6) calc(var(--u) * 1);
+    box-shadow: 0 calc(var(--u) * 0.8) calc(var(--u) * 3) rgba(0, 0, 0, 0.6);
+  }
+  .sub { font-size: calc(var(--u) * 4.4); color: #ffe500; }
+  body.portrait .who { font-size: calc(var(--u) * 3.6); }
+  body.portrait .act { font-size: calc(var(--u) * 2.7); }
+  body.portrait .center { font-size: calc(var(--u) * 8); }
+  body.portrait .sub { font-size: calc(var(--u) * 4.8); }
+</style>
+</head>
+<body>
+<div id="stage"><div id="zoom"></div></div>
+<script type="module">
+// "parejas": person -> action -> pair. Every row is one pair: a name on each side and the
+// action each one threw at the other written on its arrow (a -> b above, b -> a below). A
+// one-sided fight draws one arrow only. The rows land one by one on the grid, then a bar closes
+// each column and one arrow runs from it into the centre label that slams in, with a line under
+// it. One arrow per COLUMN: one per row crossed every row below it (amorr, 9 of 10).
+//
+// params: pairs [{a, b, ab?, ba?}] (2-10; at least one of ab/ba), center {label, sub?},
+//         teaser? (true: the arrows are drawn but the actions stay hidden — the opening tease)
+import { SPEC, W, H, T, U, BEAT, PORTRAIT, COLORS, ease, seg, lerp, clamp, chrome, boot, svgEl, div, beat, registerArrow } from "./runtime.js";
+
+const stage = document.getElementById("stage");
+const zoom = document.getElementById("zoom");
+const drawChrome = chrome(stage);
+const B = SPEC.beats;
+const pairs = SPEC.pairs;
+const N = pairs.length;
+const C = SPEC.center;
+const teaser = !!SPEC.teaser;
+
+// Rows: one column of N on 9:16, two columns on 16:9. Anchors in px.
+const cols = PORTRAIT ? 1 : 2;
+const perCol = Math.ceil(N / cols);
+const top = PORTRAIT ? 0.205 * H : 0.2 * H;
+const bottom = PORTRAIT ? 0.605 * H : 0.69 * H;
+const pitch = (bottom - top) / perCol;
+const colW = W / cols;
+const rowAt = (i) => {
+  const c = Math.floor(i / perCol), r = i % perCol, x0 = c * colW;
+  return { ax: x0 + colW * (PORTRAIT ? 0.15 : 0.155), bx: x0 + colW * (PORTRAIT ? 0.85 : 0.845), y: top + pitch * (r + 0.5) };
+};
+const centerY = PORTRAIT ? 0.665 * H : 0.805 * H;  // portrait: the source line sits at 0.8 H (theme.css), so the centre and its sub stay above it
+const subY = PORTRAIT ? 0.712 * H : 0.9 * H;
+
+// Beat plan: the rows take the first ~55 % of the shot, the lines converge over the next 25 %,
+// the centre slams in, the line under it closes.
+const rowsStart = beat(0.4);
+const rowStep = (beat(B * 0.55) - rowsStart) / N;
+const convStart = beat(B * 0.6), convEnd = beat(B * 0.8), centerAt = convEnd, subAt = beat(B * 0.9);
+
+const svg = svgEl("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}` }, zoom);
+const place = (el, x, y) => Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+const arrowColor = teaser ? "rgba(255,255,255,0.45)" : COLORS.red;
+
+function arrow(text) {
+  const path = svgEl("path", { fill: "none", stroke: arrowColor, "stroke-width": 0.55 * U, "stroke-linecap": "round" }, svg);
+  const head = svgEl("path", { d: `M 0 0 L ${-2 * U} ${-1.15 * U} L ${-2 * U} ${1.15 * U} Z`, fill: arrowColor }, svg);
+  const label = div(teaser ? "box act dim" : "box act", teaser ? "· · ·" : text, zoom);
+  return { path, head, label, len: 0 };
+}
+
+const rows = pairs.map((p, i) => {
+  const pos = rowAt(i);
+  const a = div("box who", p.a, zoom);
+  const b = div("box who", p.b, zoom);
+  place(a, pos.ax, pos.y);
+  place(b, pos.bx, pos.y);
+  const ab = p.ab ? arrow(p.ab) : null;
+  const ba = p.ba ? arrow(p.ba) : null;
+  return { p, pos, a, b, ab, ba, x1: 0, x2: 0 };
+});
+const columns = [...Array(Math.ceil(N / perCol)).keys()].map((c) => ({
+  rows: rows.filter((_, i) => Math.floor(i / perCol) === c),
+  bar: svgEl("path", { fill: "none", stroke: COLORS.red, "stroke-width": 0.45 * U, "stroke-linecap": "round", opacity: 0 }, svg),
+  path: svgEl("path", { fill: "none", stroke: COLORS.red, "stroke-width": 0.55 * U, "stroke-linecap": "round", opacity: 0 }, svg),
+  head: svgEl("path", { d: `M 0 0 L ${-2.4 * U} ${-1.4 * U} L ${-2.4 * U} ${1.4 * U} Z`, fill: COLORS.red, opacity: 0 }, svg),
+  barLen: 0, len: 0,
+}));
+const center = div("box center", C.label, zoom);
+place(center, W / 2, centerY);
+const sub = div("box sub", C.sub || "", zoom);
+place(sub, W / 2, subY);
+if (!C.sub) sub.style.display = "none";
+rows.forEach((row) => {
+  for (const [ar, from, to, tag] of [[row.ab, row.a, row.b, "ab"], [row.ba, row.b, row.a, "ba"]]) {
+    if (ar) registerArrow({ name: `${tag}-${row.p.a}`, path: ar.path, head: ar.head, source: from, target: to, through: [ar.label] });
+  }
+});
+columns.forEach((col, c) => registerArrow({ name: `columna-${c}`, path: col.path, head: col.head, target: center }));
+
+// Geometry needs the boxes' real sizes, so it is built on the first frame (fonts are loaded).
+let built = false;
+function build() {
+  const cb = center.getBoundingClientRect();
+  const gap = 1.1 * U;
+  // Each label sits outside its line while a row's two labels and the next row's fit in a pitch.
+  // Ten pairs on 9:16 do not: the labels then stack on the row's own lines, one half-pitch each.
+  const labels = rows.flatMap((r) => [r.ab?.label, r.ba?.label]).filter(Boolean);
+  const labelH = Math.max(...labels.map((e) => e.offsetHeight));
+  const roomy = pitch - 2 * 3.15 * U >= labelH;
+  rows.forEach((row, i) => {
+    const ra = row.a.getBoundingClientRect(), rb = row.b.getBoundingClientRect();
+    row.x1 = ra.right + gap;
+    row.x2 = rb.left - gap;
+    const y = row.pos.y;
+    const two = row.ab && row.ba;
+    const yUp = two ? y - 1.05 * U : y, yDown = two ? y + 1.05 * U : y;
+    const setup = (ar, xFrom, xTo, yy, textY) => {
+      ar.path.setAttribute("d", `M ${xFrom} ${yy} L ${xTo} ${yy}`);
+      ar.len = Math.abs(xTo - xFrom);
+      ar.path.setAttribute("stroke-dasharray", `${ar.len} ${ar.len}`);
+      ar.dir = xTo > xFrom ? 0 : 180;
+      place(ar.label, (xFrom + xTo) / 2, textY);
+    };
+    if (row.ab) setup(row.ab, row.x1, row.x2, yUp, roomy ? yUp - 2.1 * U : y - pitch / 4);
+    if (row.ba) setup(row.ba, row.x2, row.x1, yDown, roomy ? yDown + 2.1 * U : y + pitch / 4);
+  });
+  columns.forEach((col, c) => {
+    // The bar sits under the column's lowest text; the arrow leaves its middle and lands square
+    // on the top of the centre box.
+    const last = col.rows[col.rows.length - 1];
+    const lowest = Math.max(...[last.a, last.b, last.ab?.label, last.ba?.label].filter(Boolean).map((e) => e.getBoundingClientRect().bottom));
+    const x1 = Math.min(...col.rows.map((r) => r.x1)), x2 = Math.max(...col.rows.map((r) => r.x2));
+    const sy = lowest + 0.9 * U, sx = (x1 + x2) / 2;
+    col.bar.setAttribute("d", `M ${x1} ${sy} L ${x2} ${sy}`);
+    col.barLen = x2 - x1;
+    col.bar.setAttribute("stroke-dasharray", `${col.barLen} ${col.barLen}`);
+    const ex = columns.length === 1 ? W / 2 : W / 2 + (c === 0 ? -1 : 1) * cb.width * 0.3, ey = cb.top - 1.0 * U;
+    col.path.setAttribute("d", Math.abs(sx - ex) < 1 ? `M ${sx} ${sy} L ${ex} ${ey}` : `M ${sx} ${sy} Q ${ex} ${sy} ${ex} ${ey}`);
+    col.len = col.path.getTotalLength();
+    col.path.setAttribute("stroke-dasharray", `${col.len} ${col.len}`);
+  });
+  built = true;
+}
+
+const pop = (el, t, t0) => {
+  const k = seg(t, t0, 0.3);
+  el.style.opacity = clamp(k * 3);
+  el.style.transform = `translate(-50%, -50%) scale(${0.6 + 0.4 * ease.outBack(k)})`;
+};
+
+function drawArrow(ar, k) {
+  const drawn = lerp(0, ar.len, k);
+  ar.path.setAttribute("stroke-dashoffset", ar.len - drawn);
+  ar.path.setAttribute("opacity", drawn > 1 ? 1 : 0);
+  const p = ar.path.getPointAtLength(drawn);
+  ar.head.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${ar.dir})`);
+  ar.head.setAttribute("opacity", drawn > 1 ? 1 : 0);
+  ar.label.style.opacity = ease.outCubic(seg(k, 0.55, 0.45));
+}
+
+function render(t) {
+  if (!built) build();
+  drawChrome(t);
+  const since = t - centerAt;
+  const shake = since > 0 && since < 0.4 ? Math.sin(since * 70) * (1 - since / 0.4) * 0.6 * U : 0;
+  const push = 1 + 0.025 * ease.inOutCubic(seg(t, 0, T));
+  zoom.style.transform = `translate(${shake}px, 0) scale(${push})`;
+
+  rows.forEach((row, i) => {
+    const t0 = rowsStart + i * rowStep;
+    pop(row.a, t, t0);
+    pop(row.b, t, t0 + 0.06);
+    const k = ease.inOutCubic(seg(t, t0 + 0.12, Math.max(0.3, rowStep * 0.9)));
+    if (row.ab) drawArrow(row.ab, k);
+    if (row.ba) drawArrow(row.ba, k);
+  });
+  // The convergence: the bar closes the column, then its arrow runs into the centre.
+  const convMid = convStart + (convEnd - convStart) * 0.35;
+  columns.forEach((col) => {
+    const kb = ease.inOutCubic(seg(t, convStart, convMid - convStart));
+    col.bar.setAttribute("stroke-dashoffset", col.barLen * (1 - kb));
+    col.bar.setAttribute("opacity", kb > 0.01 ? 1 : 0);
+    const drawn = lerp(0, col.len, ease.inOutCubic(seg(t, convMid, convEnd - convMid)));
+    col.path.setAttribute("stroke-dashoffset", col.len - Math.max(0, drawn - 1.2 * U));
+    col.path.setAttribute("opacity", drawn > 1 ? 1 : 0);
+    const p = col.path.getPointAtLength(drawn), q = col.path.getPointAtLength(Math.max(0, drawn - 2));
+    col.head.setAttribute("transform", `translate(${p.x} ${p.y}) rotate(${(Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI})`);
+    col.head.setAttribute("opacity", drawn > 1 ? 1 : 0);
+  });
+
+  const sk = seg(t, centerAt - 0.12, 0.2);
+  const cs = sk < 1 ? lerp(2.2, 1, ease.outCubic(sk)) : 1 + 0.02 * Math.sin((t - centerAt) * Math.PI / BEAT);
+  center.style.transform = `translate(-50%, -50%) scale(${cs})`;
+  center.style.opacity = clamp(sk * 3);
+  const s = ease.outCubic(seg(t, subAt, 0.4));
+  sub.style.opacity = s;
+  sub.style.transform = `translate(-50%, calc(-50% + ${(1 - s) * 2 * U}px))`;
+}
+
+boot(render);
+</script>
+</body>
+</html>

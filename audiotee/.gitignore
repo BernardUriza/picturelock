@@ -1,0 +1,5 @@
+.build/
+*.pcm
+*.wav
+*.mp3
+.DS_Store

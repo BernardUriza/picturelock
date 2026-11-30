@@ -1,0 +1,79 @@
+# Node
+node_modules/
+dist/
+dist-*/
+.vite/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# picturelock build artifacts
+picturelock/build/
+picturelock/build-*/
+picturelock/build_*/
+picturelock/recordings/
+picturelock/recordings-*/
+picturelock/recordings_*/
+picturelock/voiceover/
+
+# per-session staging + heavy media (regenerable / local-only inputs)
+staging/
+assets/music/*.mp3
+
+# bundled ffmpeg binaries + scratch frames (1.5GB, regenerable / machine-local)
+.tools/
+
+# rendered video outputs + recorded voiceover bundles (regenerable)
+# anchored to repo root — must NOT shadow recorder/src/voiceover/ (source code)
+/OUTPUT_*/
+/voiceover/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Icon?
+Thumbs.db
+*.log
+# derived: rendered from music/<id>.json by unborn-songmaker
+picturelock/music/*.mp3
+# private local image gallery (picturelock gallery): never published
+picturelock/gallery/
+
+# mascot sources: personal reference photos and channel banners stay local;
+# the cat drawing and the logo are the brand asset and get committed
+picturelock/mascot/ref-photo-*
+picturelock/mascot/banner-*
+
+# ── private content: lives in the local checkout, never in this repository ──
+corpus/
+editorial/
+canal/
+docs/
+tools/
+CLAUDE.local.md
+.claude/rules/private/
+recorder/src/voiceover/script-vair*.js
+autorecorder/src/autorecorder/clips/clip_vair_*.py
+picturelock/script-*.js
+picturelock/script-*.md
+picturelock/gen-script-*.py
+picturelock/gen-shots-*.py
+picturelock/shots/
+picturelock/cards/
+picturelock/description-*
+picturelock/credits-*
+picturelock/diagrams/
+picturelock/music/
+picturelock/ads/
+picturelock/cuts/
+picturelock/mascot/
+picturelock/VIDEOS.md
+picturelock/posts-comunidad.md
+picturelock/metrics-*.md
+picturelock/instagram-*.md
+picturelock/facebook-*.md
