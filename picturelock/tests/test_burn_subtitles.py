@@ -184,3 +184,36 @@ def test_fill_captions_follow_a_taller_source_through_the_crop() -> None:
     # A source that is not taller than the canvas is cropped on the sides, not top and bottom.
     wide = fit_content(tiktok_canvas("1080x1920"), 1920, 1080)
     assert int(wide.style["MarginV"]) == round(1920 * BOTTOM_UI) + round(1920 * 0.015)
+
+
+def test_band_layout_keeps_16x9_with_the_whole_picture_above_a_coloured_band(tmp_path: Path) -> None:
+    """A tutorial shows a screen: captions must not cover it, and YouTube must not letterbox it."""
+    from picturelock.burn_subtitles import BAND_HEIGHT, band_canvas
+    src = tmp_path / "in.mp4"
+    run([ffmpeg_bin(), "-y", "-f", "lavfi", "-i", "color=c=white:duration=1:size=1920x1080:rate=30",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(src)])
+    srt = tmp_path / "in.srt"
+    srt.write_text(SRT, encoding="utf-8")
+    canvas = band_canvas("#0a1630")
+    assert (canvas.content_w, canvas.content_h, canvas.band_color) == (1664, 1080 - BAND_HEIGHT, "0A1630")
+    out = burn_subtitles(video_path=src, subtitles_path=srt, output_path=tmp_path / "band.mp4", canvas=canvas)
+    video = next(s for s in _probe_json(out, "-show_streams")["streams"] if s["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (1920, 1080)
+    frame = tmp_path / "frame.rgb"
+    run([ffmpeg_bin(), "-y", "-ss", "0.5", "-i", str(out), "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", str(frame)])
+    pixels = frame.read_bytes()
+
+    def pixel(x: int, y: int) -> tuple[int, int, int]:
+        at = (y * 1920 + x) * 3
+        return pixels[at], pixels[at + 1], pixels[at + 2]
+
+    assert all(c > 230 for c in pixel(960, 400))                       # the picture
+    for x, y in ((40, 400), (960, 1080 - 12)):                         # beside it and in the band
+        r, g, b = pixel(x, y)
+        assert abs(r - 0x0A) < 12 and abs(g - 0x16) < 12 and abs(b - 0x30) < 12
+
+
+def test_band_colour_must_be_six_hex_digits() -> None:
+    from picturelock.burn_subtitles import band_canvas
+    with pytest.raises(ValueError):
+        band_canvas("navy")

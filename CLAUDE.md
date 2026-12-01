@@ -192,6 +192,7 @@ refactoring or generating new code:
 | Cut ONE continuous take (better intonation) into the phrase bundle | `picturelock split-take --take take.mp3 --phrases phrases.json -o voiceover/<id>` |
 | Find / fetch images for a video | `picturelock gallery search "<terms>"` first, then `gallery fetch-commons "<query>" --limit 20` (private, gitignored) |
 | Real clip of a politician inside the video (insert) | shot with `"clip": {src, from}` → `stills_to_clips.py` → `mix-audio --inserts recordings_<id>/inserts.json` (skill §2b) |
+| A tutorial of a screen (captions must not cover it) | `picturelock burn-subtitles ... --band 0A1630`: 1920x1080, the whole picture above a plain band with white captions; music and click sounds from `tutorial_music.py <clip>.events.json` |
 | Mid-video title card | `picturelock burn-subtitles ... --card "TEXT@START[+SECONDS]"` |
 | Series cover / TikTok thumbnail | `picturelock thumbnail --video build_<id>/<id>-mastered.mp4 --at 3 --title "<CASO>" --stat "<dato verificado>" --stat-caption "<qué · cuándo>" -o build_<id>/<id>-cover.jpg` (use the MASTERED video — the TikTok render has burned captions; text sits in the 3:4 band the profile grid shows) |
 | Verify the voice matches the script | `picturelock transcribe` (Whisper similarity report) |

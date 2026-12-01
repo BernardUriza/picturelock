@@ -11,7 +11,18 @@ read-beat pause is written once.
 
 from __future__ import annotations
 
+import time
+
 from playwright.sync_api import Page
+
+# What happened and when, in monotonic seconds. A page capture writes it next to the clip as
+# <clip>.events.json (seconds from the first frame), so sound effects can land on the clicks.
+EVENTS: list[tuple[float, str]] = []
+
+
+def mark(kind: str) -> None:
+    """Note a moment of the clip: "click" and "type" are marked by the helpers, a clip adds its own."""
+    EVENTS.append((time.monotonic(), kind))
 
 
 def settle(page: Page, ms: int = 1200) -> None:
@@ -89,10 +100,13 @@ def glide_click(page: Page, locator, ms: int = 750) -> None:
     """Glide to an element, show the click, then click it."""
     glide_to(page, locator, ms)
     page.evaluate("() => window.__arCursorPulse()")
+    mark("click")
     page.wait_for_timeout(180)
     locator.first.click()
 
 
 def type_human(page: Page, text: str, delay_ms: int = 38) -> None:
     """Type into whatever has the focus, one key at a time."""
+    mark("type")
     page.keyboard.type(text, delay=delay_ms)
+    mark("type-end")

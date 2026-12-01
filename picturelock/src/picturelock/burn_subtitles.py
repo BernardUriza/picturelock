@@ -103,10 +103,11 @@ class Canvas:
     content_w: int = 0       # vertical only, set by fit_content
     content_h: int = 0
     content_y: int = 0
+    band_color: str = ""     # "band" layout only: the colour behind the picture and the captions
 
     @property
     def content_center_y(self) -> int:
-        if self.vertical:
+        if self.vertical or self.layout == "band":
             return self.content_y + self.content_h // 2
         return TARGET_H // 2
 
@@ -286,6 +287,36 @@ def youtube_canvas() -> Canvas:
         "MarginV": str(round(h * 0.06)),
     }
     return Canvas(width=w, height=h, style=style, vertical=False, layout="fill")
+
+
+BAND_HEIGHT = 144   # leaves 936 px of height, so a 16:9 picture is exactly 1664x936
+
+_HEX_COLOUR = re.compile(r"[0-9A-Fa-f]{6}")
+
+
+def band_canvas(color: str) -> Canvas:
+    """16:9 1920x1080 for tutorials: the whole picture, a little smaller, above a plain band
+    that holds the captions. Nothing covers the screen being taught and YouTube does not
+    letterbox it, which the 1920x1220 LANDSCAPE bar does."""
+    color = color.lstrip("#")
+    if not _HEX_COLOUR.fullmatch(color):
+        raise ValueError(f"band colour is six hex digits like 0A1630, got {color!r}")
+    w, h = TARGET_W, TARGET_H
+    content_h = h - BAND_HEIGHT
+    style = {
+        **ASS_STYLE_FIELDS,
+        "Fontname": "Arial",
+        "Fontsize": "40",
+        "Outline": "0",
+        "Alignment": "2",
+        "MarginL": "140",
+        "MarginR": "140",
+        "MarginV": "40",
+    }
+    return Canvas(
+        width=w, height=h, style=style, layout="band", band_color=color.upper(),
+        content_w=_even(content_h * w / h), content_h=content_h, content_y=0,
+    )
 
 
 def tiktok_canvas(size: str = DEFAULT_DEVICE, layout: str = "fill") -> Canvas:
@@ -517,6 +548,14 @@ def burn_subtitles(
             f"setsar=1,ass='{ass_arg}'"
         )
         video_args = ["-vf", vf]
+    elif canvas.layout == "band":
+        w, h = canvas.width, canvas.height
+        graph = (
+            f"[0:v]scale={canvas.content_w}:{canvas.content_h}:force_original_aspect_ratio=decrease,"
+            f"pad={w}:{h}:(ow-iw)/2:({canvas.content_h}-ih)/2:color=0x{canvas.band_color},"
+            f"setsar=1,ass='{ass_arg}'[v]"
+        )
+        video_args = ["-filter_complex", graph, "-map", "[v]", "-map", "0:a?"]
     elif canvas.vertical:
         w, h = canvas.width, canvas.height
         # Background: the video itself, cover-scaled, blurred and darkened.

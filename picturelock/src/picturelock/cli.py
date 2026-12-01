@@ -18,7 +18,7 @@ if sys.platform == "win32":
 from picturelock.assemble import assemble_videos
 from picturelock.burn_subtitles import (
     DEFAULT_DEVICE, DEFAULT_HOOK_SECONDS, DEVICE_SIZES, LANDSCAPE, TARGETS, burn_subtitles,
-    LAYOUTS, parse_card, parse_cover, tiktok_canvas, youtube_canvas,
+    LAYOUTS, band_canvas, parse_card, parse_cover, tiktok_canvas, youtube_canvas,
 )
 from picturelock.context import PipelineContext
 from picturelock.ffmpeg_runner import probe_duration
@@ -710,6 +710,14 @@ def burn_subtitles_cmd(
             "YouTube's recommended upload encode.",
         ),
     ] = None,
+    band: Annotated[
+        str | None,
+        typer.Option(
+            "--band",
+            help="Tutorial layout, 1920x1080: the whole picture above a plain band of this colour "
+            "(six hex digits, e.g. 0A1630) with the captions in white inside it.",
+        ),
+    ] = None,
     cover: Annotated[
         str | None,
         typer.Option(
@@ -747,6 +755,13 @@ def burn_subtitles_cmd(
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--cover") from exc
     canvas = youtube_canvas() if target is not None and TARGETS[target].landscape else LANDSCAPE
+    if band is not None:
+        if tiktok_mode or target is not None:
+            raise typer.BadParameter("--band is its own layout; drop --tiktok-mode / --target", param_hint="--band")
+        try:
+            canvas = band_canvas(band)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--band") from exc
     if tiktok_mode:
         try:
             canvas = tiktok_canvas(size or DEFAULT_DEVICE, layout)

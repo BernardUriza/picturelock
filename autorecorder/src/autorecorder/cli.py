@@ -21,6 +21,7 @@ re-running the command is the recover path, not a danger.
 from __future__ import annotations
 
 import importlib
+import json
 import pkgutil
 import subprocess
 import tempfile
@@ -33,6 +34,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import clips as clips_pkg
+from .clips._base import EVENTS as clip_events
 from .playwright_runner import browser_session
 from .screen_capture import (
     ScreenCaptureError,
@@ -274,7 +276,10 @@ def _record_page(initial_url: str, run_fn, wait_until: str, out_path: Path, slow
             page.goto(initial_url, wait_until=wait_until)
             page.wait_for_timeout(1_200)
             head = time.monotonic() - t_open
+            first_frame = time.monotonic()
+            clip_events.clear()
             run_fn(page)
+            events = [{"t": round(at - first_frame, 3), "kind": kind} for at, kind in clip_events]
             webm = Path(page.video.path())
         # context is closed here: the webm is finalized
         subprocess.run(
@@ -287,6 +292,7 @@ def _record_page(initial_url: str, run_fn, wait_until: str, out_path: Path, slow
             ],
             check=True,
         )
+        out_path.with_suffix(".events.json").write_text(json.dumps(events, indent=1) + "\n")
 
 
 if __name__ == "__main__":

@@ -103,6 +103,9 @@ A clip recorded with `--capture page` may declare `SCALE = 1.5`: the page is lai
 1280x720 and enlarged to 1920x1080, so the small text of an admin screen is readable in a tutorial. A page
 capture has no system cursor; `show_cursor(page)` from `clips/_base.py` draws one, and `glide_click` /
 `glide_to` move it to each element before the click, with `type_human` for typing at a human pace.
+A page capture also writes `output/<clip>.events.json`: when each click and typing run happened, in seconds
+from the first frame (`mark("success")` adds the clip's own moments). `picturelock/tutorial_music.py` turns it
+into a music bed and a sound-effects stem on one grid, so the clicks are heard where they are seen.
 
 A clip may also declare `WAIT_UNTIL = "load"` (default `"networkidle"`) when its page never goes
 quiet — a game streaming audio, a dev server's HMR socket — and settle itself inside `run(page)`.
