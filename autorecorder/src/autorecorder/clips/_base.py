@@ -31,3 +31,68 @@ def slow_scroll_to(page: Page, selector: str, steps: int = 6) -> None:
         page.wait_for_timeout(180)
     page.locator(selector).first.scroll_into_view_if_needed()
     page.wait_for_timeout(400)
+
+
+# A headless page capture records the tab, not the desktop, so there is no system cursor in it.
+# This one is drawn in the page and moved by the clip, so the viewer can follow every click.
+_CURSOR_INIT = """
+(() => {
+  if (window.top !== window) return;
+  const place = () => {
+    if (document.getElementById('ar-cursor')) return;
+    const [x, y] = (sessionStorage.getItem('ar-cursor') || (innerWidth / 2) + ',' + (innerHeight / 2)).split(',').map(Number);
+    const cursor = document.createElement('div');
+    cursor.id = 'ar-cursor';
+    cursor.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;'
+      + 'transition:transform .6s cubic-bezier(.3,.1,.2,1);transform:translate(' + x + 'px,' + y + 'px)';
+    cursor.innerHTML = '<div id="ar-cursor-ring" style="position:absolute;left:-18px;top:-18px;width:36px;height:36px;'
+      + 'border-radius:50%;background:rgba(255,196,0,.45);transform:scale(0);transition:transform .18s ease-out"></div>'
+      + '<svg width="28" height="28" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))">'
+      + '<path d="M4 2l15 9-6.5 1.6L9.8 19z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    document.documentElement.appendChild(cursor);
+  };
+  window.__arCursorTo = (x, y) => {
+    place();
+    sessionStorage.setItem('ar-cursor', x + ',' + y);
+    document.getElementById('ar-cursor').style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  };
+  window.__arCursorPulse = () => {
+    place();
+    const ring = document.getElementById('ar-cursor-ring');
+    ring.style.transform = 'scale(1)';
+    setTimeout(() => { ring.style.transform = 'scale(0)'; }, 220);
+  };
+  document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', place) : place();
+})();
+"""
+
+
+def show_cursor(page: Page) -> None:
+    """Draw a cursor in the page, kept across navigations; call once at the start of a clip."""
+    page.add_init_script(_CURSOR_INIT)
+    page.evaluate(_CURSOR_INIT)
+
+
+def glide_to(page: Page, locator, ms: int = 750) -> None:
+    """Move the drawn cursor (and the real pointer) to the middle of an element, at a human pace."""
+    locator.first.scroll_into_view_if_needed()
+    box = locator.first.bounding_box()
+    if box is None:
+        return
+    x, y = round(box["x"] + box["width"] / 2), round(box["y"] + box["height"] / 2)
+    page.evaluate("([x, y]) => window.__arCursorTo(x, y)", [x, y])
+    page.mouse.move(x, y)
+    page.wait_for_timeout(ms)
+
+
+def glide_click(page: Page, locator, ms: int = 750) -> None:
+    """Glide to an element, show the click, then click it."""
+    glide_to(page, locator, ms)
+    page.evaluate("() => window.__arCursorPulse()")
+    page.wait_for_timeout(180)
+    locator.first.click()
+
+
+def type_human(page: Page, text: str, delay_ms: int = 38) -> None:
+    """Type into whatever has the focus, one key at a time."""
+    page.keyboard.type(text, delay=delay_ms)

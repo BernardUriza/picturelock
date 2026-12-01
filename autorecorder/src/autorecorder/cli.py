@@ -73,13 +73,16 @@ def _load_clip(clip_name: str):
     ``WAIT_UNTIL`` is optional on a clip (default ``"networkidle"``): a page that
     never goes quiet — a game loop streaming audio, a dev server's HMR socket —
     declares ``WAIT_UNTIL = "load"`` and does its own settling inside ``run``.
+    ``SCALE`` (default 1.0, page capture only) zooms the whole page: 1.5 lays the
+    page out and records it at 1280x720, and the transcode enlarges it to 1920x1080,
+    so small UI text is readable.
     """
     if clip_name not in discover_clips():
         raise typer.BadParameter(
             f"unknown clip: {clip_name!r}. Run `autorecorder list-clips` to see options."
         )
     mod = importlib.import_module(f"{clips_pkg.__name__}.{clip_name}")
-    return mod.INITIAL_URL, mod.run, getattr(mod, "WAIT_UNTIL", "networkidle")
+    return mod.INITIAL_URL, mod.run, getattr(mod, "WAIT_UNTIL", "networkidle"), float(getattr(mod, "SCALE", 1.0))
 
 
 @app.command("list-devices")
@@ -205,13 +208,13 @@ def cmd_run(
             out_path.unlink()
             console.print(f"[yellow]overwriting:[/yellow] {out_path.name}")
 
-        initial_url, run_fn, wait_until = _load_clip(clip_name)
+        initial_url, run_fn, wait_until, scale = _load_clip(clip_name)
         console.print(f"[bold]recording[/bold] [cyan]{clip_name}[/cyan] → {out_path}")
         console.print(f"  initial url: {initial_url}")
 
         try:
             if capture == "page":
-                _record_page(initial_url, run_fn, wait_until, out_path, slow_mo)
+                _record_page(initial_url, run_fn, wait_until, out_path, slow_mo, scale)
                 console.print(f"[green]✓ saved[/green] {out_path}")
                 continue
             # Load-before-record: open the browser and navigate to the
@@ -261,12 +264,12 @@ def cmd_run(
         console.print(f"[green]✓ saved[/green] {out_path}")
 
 
-def _record_page(initial_url: str, run_fn, wait_until: str, out_path: Path, slow_mo: int) -> None:
+def _record_page(initial_url: str, run_fn, wait_until: str, out_path: Path, slow_mo: int, scale: float = 1.0) -> None:
     """Page capture: Playwright records the tab to webm while the clip runs, then
     ffmpeg trims the page-load head off and writes the same H.264 .mov the screen
     path produces — picturelock never knows which mode shot the clip."""
     with tempfile.TemporaryDirectory(prefix="autorecorder-page-") as tmp:
-        with browser_session(slow_mo_ms=slow_mo, capture="page", video_dir=tmp) as page:
+        with browser_session(slow_mo_ms=slow_mo, capture="page", video_dir=tmp, scale=scale) as page:
             t_open = time.monotonic()
             page.goto(initial_url, wait_until=wait_until)
             page.wait_for_timeout(1_200)
@@ -278,6 +281,7 @@ def _record_page(initial_url: str, run_fn, wait_until: str, out_path: Path, slow
             [
                 "ffmpeg", "-y", "-loglevel", "error",
                 "-ss", f"{head:.3f}", "-i", str(webm),
+                "-vf", "scale=1920:1080:flags=lanczos",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-r", "30", "-an", str(out_path),
             ],

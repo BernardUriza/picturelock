@@ -29,11 +29,17 @@ PAGE_CAPTURE_ARGS = ("--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklis
 PAGE_CAPTURE_SIZE = {"width": 1920, "height": 1080}
 
 
+def _layout_size(scale: float) -> dict[str, int]:
+    """The viewport a zoomed clip is laid out and recorded at; the transcode enlarges it to the capture size."""
+    return {"width": round(PAGE_CAPTURE_SIZE["width"] / scale), "height": round(PAGE_CAPTURE_SIZE["height"] / scale)}
+
+
 @contextmanager
 def browser_session(
     slow_mo_ms: int = 400,
     capture: str = "screen",
     video_dir: str | None = None,
+    scale: float = 1.0,
 ) -> Iterator[Page]:
     """Yield a single Page ready to drive — closes the browser cleanly on exit.
 
@@ -88,7 +94,7 @@ def browser_session(
         # (cookies). Unset → fresh context (the original "first visit" framing,
         # unchanged for every existing clip).
         ctx_kwargs: dict = (
-            {"viewport": PAGE_CAPTURE_SIZE, "record_video_dir": video_dir, "record_video_size": PAGE_CAPTURE_SIZE}
+            {"viewport": _layout_size(scale), "record_video_dir": video_dir, "record_video_size": _layout_size(scale)}
             if page_capture
             else {"no_viewport": True}
         )

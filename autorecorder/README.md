@@ -99,6 +99,11 @@ invalidates one `.mov`, not the whole video.
 | `--force` | off | Overwrite existing `.mov` instead of skipping. |
 | `--capture` | `screen` | `screen`: headed browser, ffmpeg records the display (step away from the Mac — anything on screen lands in the clip). `page`: headless Chromium on the GPU (`--use-angle=metal`), Playwright records only the tab at 1920x1080, ffmpeg trims the load and writes the same `.mov`. Keep working; nothing on the desktop can leak in. |
 
+A clip recorded with `--capture page` may declare `SCALE = 1.5`: the page is laid out and recorded at
+1280x720 and enlarged to 1920x1080, so the small text of an admin screen is readable in a tutorial. A page
+capture has no system cursor; `show_cursor(page)` from `clips/_base.py` draws one, and `glide_click` /
+`glide_to` move it to each element before the click, with `type_human` for typing at a human pace.
+
 A clip may also declare `WAIT_UNTIL = "load"` (default `"networkidle"`) when its page never goes
 quiet — a game streaming audio, a dev server's HMR socket — and settle itself inside `run(page)`.
 
