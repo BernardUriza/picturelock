@@ -84,3 +84,12 @@ def test_accent_and_plural_spellings_are_not_lost():
     assert lost_runs("de estos oficios no sale por qué no multan", "de estos oficios no sale porque no multan") == []
     assert lost_runs("fíjate qué curioso, sí se respetan", "fíjate que curiosos, sí se respetan") == []
     assert lost_runs("que te atiende el doctor", "que y a fin del doctor") == ["te atiende el"]
+
+
+def test_a_join_that_blurs_the_seam_is_not_lost():
+    """niebla-short-5, 2026-12-03: «en Briones» came back «Embriones» (n -> m before b), twice.
+    The run was said; a swallowed run joined into a different word still is a loss."""
+    assert lost_runs("y en Briones sancionó la tala", "y Embriones sancionó la tala") == []
+    assert lost_runs("En Briones, cuatro años después", "Embriones, cuatro años después") == []
+    assert lost_runs("que te atiende el doctor", "que y a fin del doctor") == ["te atiende el"]
+    assert lost_runs("y en Briones sancionó la tala", "y sancionó la tala") == ["en briones"]

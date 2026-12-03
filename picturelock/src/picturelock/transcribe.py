@@ -145,6 +145,7 @@ def _similarity_ratio(expected: str, actual: str) -> float:
 # word its own way ("un"/"una", accents). IMSS phrase 1 at 1.1×, 2026-10-21: "te atiende el" came
 # back as "y a fin del" and the phrase scored 0.851, a PASS, while the take had swallowed the verb.
 LOST_RUN_MIN = 2
+JOIN_NEAR = 0.85
 
 
 def _no_accents(s: str) -> str:
@@ -172,9 +173,17 @@ def lost_runs(expected: str, actual: str) -> list[str]:
     # Compared without accents: "por qué" heard as "porque" is the same sound (multas 2026-11-29).
     same_letters = lambda i1, i2, j1, j2: (_no_accents("".join(exp_tokens[i1:i2]))
                                            == _no_accents("".join(act_tokens[j1:j2])))
+    # A join that also blurs one sound at the seam ("en Briones" heard as "Embriones": n -> m
+    # before b, niebla-short-5 2026-12-03) is still the run said: a join whose letters are
+    # >= JOIN_NEAR alike. Only for a join or split (token counts differ) of >= 6 letters.
+    def near_join(i1, i2, j1, j2):
+        e, a = _no_accents("".join(exp_tokens[i1:i2])), _no_accents("".join(act_tokens[j1:j2]))
+        return (i2 - i1 != j2 - j1 and min(len(e), len(a)) >= 6
+                and difflib.SequenceMatcher(a=e, b=a, autojunk=False).ratio() >= JOIN_NEAR)
     return [" ".join(exp_tokens[i1:i2]) for op, i1, i2, j1, j2 in matcher.get_opcodes()
             if (op == "delete" or op == "replace" and not all(t.isdigit() for t in exp_tokens[i1:i2])
-                and not same_letters(i1, i2, j1, j2) and not _near_words(exp_tokens[i1:i2], act_tokens[j1:j2]))
+                and not same_letters(i1, i2, j1, j2) and not near_join(i1, i2, j1, j2)
+                and not _near_words(exp_tokens[i1:i2], act_tokens[j1:j2]))
             and i2 - i1 >= LOST_RUN_MIN]
 
 
