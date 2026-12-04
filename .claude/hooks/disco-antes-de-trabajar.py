@@ -16,6 +16,10 @@ import json
 import re
 import shutil
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _shell import pieces  # noqa: E402
 
 MIN_FREE_GIB = 20
 ARCHIVE = "/Volumes/Archivo/videopipe-archivo"
@@ -43,8 +47,9 @@ def free_gib() -> float:
     return shutil.disk_usage("/").free / 2**30
 
 
-def is_heavy(command: str) -> bool:
-    return bool(HEAVY.search(QUOTED.sub(" ", command)))
+def is_heavy(command: str, cwd: Path | None = None) -> bool:
+    """True when the command, a `bash -c` body or a script it runs writes gigabytes (see _shell.py)."""
+    return any(HEAVY.search(QUOTED.sub(" ", text)) for text in pieces(command, cwd))
 
 
 def main() -> int:
@@ -57,7 +62,8 @@ def main() -> int:
         return 0
     if event.get("tool_name") != "Bash" or free >= MIN_FREE_GIB:
         return 0
-    if is_heavy(event.get("tool_input", {}).get("command", "")):
+    cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
+    if is_heavy(event.get("tool_input", {}).get("command", ""), cwd):
         print(
             f"BLOQUEADO: el disco interno tiene {free:.1f} GiB libres y este comando descarga o "
             f"renderiza (mínimo {MIN_FREE_GIB} GiB). Lleno, Claude pierde todos sus comandos. {RECIPE}",

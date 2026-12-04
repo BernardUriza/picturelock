@@ -7,8 +7,11 @@ saying it with their own voice (skill satirical-tiktok §2b; Bernard 2026-10-18:
 2026-10-29: "así como cada video lleva clips también haz diagramas"). Blocks (exit 2) a
 Bash call to `arbor_take.sh` when corpus/casos/<tema>/sources-<id>.md has no "## Inserts"
 section with at least MIN_ROWS table rows, or when picturelock/shots/<id>.json references
-no `build_diagrams/` clip. A Short (<id>-short) may use the long video's sources file and
-shot list; a chapter or patch take (<id>-c12, <id>-p07) likewise.
+no `build_diagrams/` clip. A Short (<id>-short), a chapter or patch take (<id>-c12, <id>-p07), a part (<id>-2)
+or a split take (<id>-take-a) may use the long video's sources file and shot list: only those
+known suffixes are stripped. A new id is never matched to a shorter, unrelated one (on 2026-12-04
+`agua-nuevo-tema` passed on the inserts of sources-agua.md). The take may run inside a script
+or a `bash -c` body (_shell.py).
 
 Also blocks when the sources file has a "## Contraste" block with no line
 "**Síntesis de Bernard:** <text>": the two sides are gathered for him, and the call is his
@@ -23,6 +26,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _shell import pieces  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 SOURCES = REPO / "corpus" / "casos"  # sources-<id>.md, one directory per theme (corpus/README.md)
 SHOTS = REPO / "picturelock" / "shots"  # <id>.json, the shot list stills_to_clips.py renders
@@ -31,12 +37,22 @@ MIN_DIAGRAMS = 1
 # Politician clips are a PlusvalíaLeaks rule; Bernard exempted the A.C. series on 2026-11-30.
 NON_SATIRE = re.compile(r"^\*\*Serie:\*\*[ \t]*Ruta de la Niebla A\.C\.", re.M)
 TAKE = re.compile(r"arbor_take\.sh\b(?P<args>[^|;&]*)")
+# Suffixes that still belong to the video: a Short or Reel, a chapter, a patch, a part, a split take.
+SUFFIX = re.compile(r"-(?:(?:short|reel)-?\d*|[cp]\d+|\d+|take(?:-[a-z0-9]+)?|arbor|demo)$")
 TAKE_ID = re.compile(r"(?:take-|/)(?P<id>[a-z0-9][a-z0-9-]*?)(?:-arbor\.mp3|\.txt)\b")
 
 
 def _video_id(args: str) -> str | None:
     ids = [m.group("id").removeprefix("take-") for m in TAKE_ID.finditer(args)]
     return ids[-1] if ids else None
+
+
+def _candidates(vid: str) -> list[str]:
+    """The id, then the id with each known suffix stripped, in order: never an arbitrary shorter prefix."""
+    out = [vid]
+    while (shorter := SUFFIX.sub("", out[-1])) != out[-1] and shorter:
+        out.append(shorter)
+    return out
 
 
 def _insert_rows(sources: Path) -> int:
@@ -70,17 +86,17 @@ def main() -> None:
         return
     if event.get("tool_name") != "Bash":
         return
-    m = TAKE.search((event.get("tool_input") or {}).get("command", ""))
-    if not m:
-        return
-    vid = _video_id(m.group("args"))
-    if not vid:
-        return
-    # A chapter or patch take (`morelia-c12`, `agua-p07`) and a Short (`nacer-short`) use the
-    # video's own sources file: try the id, then each shorter dash-prefix of it.
-    parts = vid.split("-")
-    names = [f"sources-{'-'.join(parts[:n])}.md" for n in range(len(parts), 0, -1)]
-    found = next((p for name in names for p in sorted(SOURCES.rglob(name))), None)
+    command = (event.get("tool_input") or {}).get("command", "")
+    cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
+    for text in pieces(command, cwd):
+        for m in TAKE.finditer(text):
+            if vid := _video_id(m.group("args")):
+                check(vid)
+
+
+def check(vid: str) -> None:
+    names = _candidates(vid)
+    found = next((p for n in names for p in sorted(SOURCES.rglob(f"sources-{n}.md"))), None)
     rows = _insert_rows(found) if found else 0
     non_satire = bool(found) and bool(NON_SATIRE.search(found.read_text(encoding="utf-8")))
     if rows < MIN_ROWS and not non_satire:
@@ -101,8 +117,7 @@ def main() -> None:
             file=sys.stderr,
         )
         sys.exit(2)
-    shots = next((p for n in range(len(parts), 0, -1)
-                  if (p := SHOTS / f"{'-'.join(parts[:n])}.json").exists()), None)
+    shots = next((p for n in names if (p := SHOTS / f"{n}.json").exists()), None)
     diagrams = _diagram_shots(shots) if shots else 0
     if diagrams < MIN_DIAGRAMS:
         where = shots.name if shots else f"shots/{vid}.json (missing)"

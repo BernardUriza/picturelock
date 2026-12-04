@@ -31,6 +31,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _shell import pieces  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 MIN_REPEATS = 3
 MIN_GAME_CLIPS = 3
@@ -239,11 +242,14 @@ def main() -> None:
         return
     tool_input = event.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str) or SCRIPT not in command:
+    if not isinstance(command, str):
         return
     cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else Path.cwd()
+    texts = [t for t in pieces(command, cwd) if SCRIPT in t]  # a script or `bash -c` may run it (_shell.py)
+    if not texts:
+        return
     try:
-        paths = shot_lists(command, cwd)
+        paths = [p for t in texts for p in shot_lists(t, cwd)]
     except Unresolved as e:
         block(f"could not read the shot list stills_to_clips.py renders ({e}); pass the literal path "
               "(shots/<id>.json from picturelock/, or an absolute one) so the shot list can be checked")
