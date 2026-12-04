@@ -63,3 +63,19 @@ def test_insertos_blocks_a_new_id_without_its_own_sources(tmp_path):
 def test_insertos_sees_a_take_inside_a_script(tmp_path):
     (tmp_path / "t.sh").write_text("A=x/arbor_take.sh\n$A voiceover/takes/nuevo-sin-expediente.txt o.mp3\n")
     assert _run_insertos("bash t.sh", tmp_path) == 2
+
+
+def test_disco_lets_a_render_to_archivo_through_above_the_floor(monkeypatch):
+    def event(command):
+        return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}}
+
+    import io
+    for free, command, expected in [
+        (15, "ffmpeg -i a.mp4 /Volumes/Archivo/x/b.mp4", 0),
+        (15, "ffmpeg -i a.mp4 b.mp4", 2),
+        (15, "ffmpeg -i a.mp4 /Volumes/Respaldo/b.mp4", 2),
+        (10, "ffmpeg -i a.mp4 /Volumes/Archivo/x/b.mp4", 2),
+    ]:
+        monkeypatch.setattr(disco, "free_gib", lambda f=free: f)
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(event(command))))
+        assert disco.main() == expected, (free, command)

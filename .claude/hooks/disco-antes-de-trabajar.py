@@ -22,6 +22,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _shell import pieces  # noqa: E402
 
 MIN_FREE_GIB = 20
+# Bernard, 2026-12-04 («esta el volumen conectado!», then OK to render to Archivo): a heavy command whose
+# output goes to the external Archivo disk needs only a floor on the internal one, where temp files and the
+# shell still live. Respaldo is Time Machine and never counts.
+EXTERNAL_FLOOR_GIB = 12
+EXTERNAL = re.compile(r"/Volumes/Archivo\b")
 ARCHIVE = "/Volumes/Archivo/videopipe-archivo"
 RECIPE = (
     f"Mueve lo ya público a {ARCHIVE} (build_<id>, recordings_<id>, $VIDEOPIPE_PRIVATE/<id>): "
@@ -63,7 +68,10 @@ def main() -> int:
     if event.get("tool_name") != "Bash" or free >= MIN_FREE_GIB:
         return 0
     cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
-    if is_heavy(event.get("tool_input", {}).get("command", ""), cwd):
+    command = event.get("tool_input", {}).get("command", "")
+    if free >= EXTERNAL_FLOOR_GIB and EXTERNAL.search(command):
+        return 0
+    if is_heavy(command, cwd):
         print(
             f"BLOQUEADO: el disco interno tiene {free:.1f} GiB libres y este comando descarga o "
             f"renderiza (mínimo {MIN_FREE_GIB} GiB). Lleno, Claude pierde todos sus comandos. {RECIPE}",
