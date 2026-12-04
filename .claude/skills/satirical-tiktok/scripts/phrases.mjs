@@ -87,11 +87,11 @@ function isFeminine(next) {
 const YEAR_BEFORE = /(?:^|[^\p{L}])(en|de|del|desde|hasta|hacia|año|para)\s+$/iu;
 
 export function spellNumbers(text) {
-  return text.replace(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(%?)(?=(\s*)(\S*))/g, (m, int, dec, pct, _sp, next, at, all) => {
+  return text.replace(/(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?((?:[ \u00a0\u202f])?%)?(?=(\s*)(\S*))/g, (m, int, dec, pct, _sp, next, at, all) => {
     const n = Number(int.replace(/,/g, ""));
     const year = !dec && !pct && /^\d{4}$/.test(int) && n >= 1900 && n < 2100 && YEAR_BEFORE.test(all.slice(0, at));
-    const fem = !year && isFeminine(next);
-    const apocope = !year && (/^(mil|millón|millones)\b/i.test(next) || (!fem && /^[a-záéíóúñ]/i.test(next) && !NOT_A_NOUN.test(next)));  // \b would read "años" as "a"
+    const fem = !year && !pct && isFeminine(next);   // «1 % tiene»: the noun is «por ciento»
+    const apocope = !year && !pct && (/^(mil|millón|millones)\b/i.test(next) || (!fem && /^[a-záéíóúñ]/i.test(next) && !NOT_A_NOUN.test(next)));  // \b would read "años" as "a"
     // A decimal is read the way people say it: "1.24 millones" -> "uno punto veinticuatro
     // millones", not "un punto dos cuatro" (Hawái part 2, 2026-10-08). Leading zeros and more
     // than two decimals stay digit by digit ("1.05" -> "uno punto cero cinco").

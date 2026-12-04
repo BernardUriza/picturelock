@@ -373,6 +373,9 @@ def test_ids_with_a_trailing_comma_never_pull_in_phrase_0(edited: Path) -> None:
     ("1.24 millones de dólares", "uno punto veinticuatro millones de dólares"),
     ("1.8 millones de acres", "uno punto ocho millones de acres"),
     ("46.7% vive", "cuarenta y seis punto siete por ciento vive"),
+    # A space before % is the Spanish norm; the take read «El uno % tiene…» (ley-aguas, 2026-12-04)
+    ("El 1 % tiene", "El uno por ciento tiene"),
+    ("El 80 % sale", "El ochenta por ciento sale"),
     ("1.05 metros", "uno punto cero cinco metros"),
     ("7.7 grados", "siete punto siete grados"),
     ("21 años", "veintiún años"),
