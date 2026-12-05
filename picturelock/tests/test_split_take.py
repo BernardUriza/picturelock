@@ -207,7 +207,7 @@ def _take(out: Path, db: float) -> None:
              "anullsrc=r=44100:cl=mono,atrim=0:0.3[s3];"
              "[s3][a][s0][b][s1][c][s2]concat=n=7:v=0:a=1[o]")
     run([ffmpeg_bin(), "-y", "-filter_complex", graph, "-map", "[o]", "-ar", "44100",
-         "-c:a", "libmp3lame", "-q:a", "2", str(out)])
+         "-c:a", "libmp3lame", "-b:a", "160k", str(out)])
 
 
 def test_a_patch_take_replaces_only_the_kept_phrase(tmp_path: Path, monkeypatch) -> None:
@@ -410,3 +410,10 @@ def test_a_phrase_without_a_full_stop_keeps_its_chosen_pause() -> None:
     a, _ = plan_cuts(words, [6, 3], [(219.806, 219.942), (220.257, 220.731)], duration=222.0,
                      phrase_texts=phrases)
     assert a.end < 220.257
+
+
+def test_a_reencoded_take_is_refused():
+    from picturelock.split_take import take_quality_problem
+    assert take_quality_problem("mp3", 61_451) is not None  # la-penal, 2026-12-04: joined to a 61 kbps MP3
+    assert take_quality_problem("mp3", 160_000) is None     # Arbor's own file
+    assert take_quality_problem("pcm_s16le", None) is None  # lossless join

@@ -62,7 +62,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from picturelock.ffmpeg_runner import ffmpeg_bin, probe_duration, run
+from picturelock.ffmpeg_runner import ffmpeg_bin, ffprobe_bin, probe_duration, run
 from picturelock.loudnorm import measure_loudness
 from picturelock.transcribe import (
     PhraseTranscript,
@@ -479,6 +479,32 @@ def detect_silences(path: Path, min_duration: float = SILENCE_MIN) -> list[tuple
     return out
 
 
+# Arbor hands over 160 kbps MP3. On 2026-12-04 a two-part take (la-penal) was joined with a bare ffmpeg
+# concat that re-encoded it to ~61 kbps; the hiss rode through split-take into the render and Bernard heard
+# «ruido en la grabación de Arbor… úsala tal cual». A take is cut from what Arbor gave, or from a lossless join.
+MIN_LOSSY_TAKE_KBPS = 128
+LOSSLESS_CODECS = {"pcm_s16le", "pcm_s24le", "pcm_f32le", "flac"}
+
+
+def take_quality_problem(codec: str, bit_rate: int | None) -> str | None:
+    """Why this take must not be cut, or None. Lossless is always fine; a lossy take under the floor was re-encoded."""
+    if codec in LOSSLESS_CODECS or bit_rate is None:
+        return None
+    if bit_rate < MIN_LOSSY_TAKE_KBPS * 1000:
+        return (f"take is {codec} at {bit_rate // 1000} kbps (< {MIN_LOSSY_TAKE_KBPS}): it was re-encoded and carries "
+                "artifacts. Cut Arbor's own file, or join parts to WAV (-c:a pcm_s16le), never to a new MP3.")
+    return None
+
+
+def _probe_take(path: Path) -> tuple[str, int | None]:
+    out = run([ffprobe_bin(), "-v", "error", "-select_streams", "a:0", "-show_entries",
+               "stream=codec_name,bit_rate:format=bit_rate", "-of", "json", str(path)]).stdout
+    data = json.loads(out)
+    stream = (data.get("streams") or [{}])[0]
+    rate = stream.get("bit_rate") or data.get("format", {}).get("bit_rate")
+    return stream.get("codec_name", ""), int(rate) if rate else None
+
+
 def load_phrases(path: Path) -> list[dict]:
     """Accept a manifest-shaped {"phrases": [...]} or a bare list; each phrase
     needs id, start, end (its slot on the video timeline) and text."""
@@ -522,6 +548,9 @@ def split_take(
         old_flags = _flag_verdicts(output_dir / "qa-report.md")
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # Before Whisper: arguments first, then the audio itself.
+    if problem := take_quality_problem(*_probe_take(take_path)):
+        raise RuntimeError(problem)
     _, _, _, records, detected = _transcribe_one(take_path, language)
     language = language or detected
     words = [Word(w["start"], w["end"], w["word"]) for w in records]
