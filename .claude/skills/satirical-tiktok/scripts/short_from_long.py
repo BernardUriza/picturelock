@@ -4,7 +4,11 @@
 Usage (from picturelock/):
     python3 -I ../.claude/skills/satirical-tiktok/scripts/short_from_long.py <id> \
         --phrases 0,1,2,3 --closing "Eso es sólo el capítulo 1. Los recibos completos están en el video del canal." \
-        [--suffix short] [--inserts 04-amlo-2022,13-sheinbaum-2026] [--tempo 1.1] [--force]
+        [--suffix short] [--open 000-d0-mayor-coldopen] [--inserts 04-amlo-2022,13-sheinbaum-2026] [--tempo 1.1] [--force]
+
+--open names one insert of the long video that plays from beat 0, before the first kept phrase (a cold open:
+the Short opens on the politician's face and voice, Bernard 2026-12-05). Its quote card becomes the hook
+(@s00+shot), so render_target must not burn a cover over it.
 
 Writes:
   script-<id>-<suffix>.js        the kept phrases with their ORIGINAL ids and text (their recorded audio
@@ -67,6 +71,7 @@ def main() -> int:
     ap.add_argument("--suffix", default="short")
     ap.add_argument("--inserts", default="", help="comma list of insert shot names of shots/<id>.json, in order; "
                     "each is placed after the kept phrase that precedes it in the long video")
+    ap.add_argument("--open", default="", help="insert shot name of shots/<id>.json played from beat 0 (cold open)")
     ap.add_argument("--tempo", type=float, default=None, help="voice tempo (default: the long bundle's)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing script/bundle/shots/cards")
     a = ap.parse_args()
@@ -98,7 +103,7 @@ def main() -> int:
     shots = json.loads(shots_in.read_text())["shots"]
     ins_names = [x for x in a.inserts.split(",") if x.strip()]
     ins_by_name = {s["name"]: s for s in shots}
-    bad = [n for n in ins_names if n not in ins_by_name or "clip" not in ins_by_name[n]]
+    bad = [n for n in ins_names + ([a.open] if a.open else []) if n not in ins_by_name or "clip" not in ins_by_name[n]]
     if bad:
         sys.exit(f"not inserts of {shots_in}: {bad}")
 
@@ -123,7 +128,7 @@ def main() -> int:
     # ---- budget: recorded audio at the tempo + air + inserts, against 60 s
     voice = sum(float(rec[i]["recordedDurationSeconds"]) for i in keep if i in rec) * float(man.get("tempo", 1.0)) / tempo
     closing_est = len(a.closing.split()) / WPS / tempo
-    ins_s = sum(ins_by_name[n]["beats"] * BEAT for n in ins_names)
+    ins_s = sum(ins_by_name[n]["beats"] * BEAT for n in ins_names + ([a.open] if a.open else []))
     est = 2 * BEAT + voice + closing_est + AIR * (len(keep) + 1) + ins_s + 3 * BEAT
     print(f"budget: voice {voice:.1f}s (+ closing ≈{closing_est:.1f}s) + inserts {ins_s:.1f}s + air ≈ {est:.1f}s "
           f"of {LIMIT_S:.0f}s -> {'fits' if est <= LIMIT_S else 'OVER: drop a phrase or an insert'}")
@@ -132,7 +137,8 @@ def main() -> int:
         sys.exit(f"kept phrases without recorded audio in {bundle_in}: {not_rec}")
 
     # ---- script
-    beat = 2
+    open_beats = ins_by_name[a.open]["beats"] if a.open else 0
+    beat = open_beats + 2
     lines, slots = [], {}
     for i in keep:
         p = by_id[i]
@@ -153,6 +159,10 @@ def main() -> int:
     ins_doc = "\n".join(f" *   INSERT {n}: {Path(ins_by_name[n]['clip']['src']).name} "
                         f"{ins_by_name[n]['clip']['from']}-{ins_by_name[n]['clip'].get('to', '')} ({ins_by_name[n]['beats']} beats) after phrase {h}"
                         for h, ns in after.items() for n in ns)
+    if a.open:
+        o = ins_by_name[a.open]
+        ins_doc = (f" *   COLD OPEN {a.open}: {Path(o['clip']['src']).name} {o['clip']['from']}-{o['clip'].get('to', '')} "
+                   f"({o['beats']} beats) from beat 0\n" + ins_doc).rstrip("\n")
     script_out.write_text(f"""/**
  * {sid.upper()} — teaser Short of the 16:9 "{lid}" (skill §5a; short_from_long.py, slots provisional).
  * Phrases {', '.join(map(str, keep))} keep their ids and text from script-{lid}.js (recorded audio reused);
@@ -187,18 +197,23 @@ export const {const} = {{
 
     # ---- shots stub
     stub_with_ins = []
+    if a.open:
+        src = ins_by_name[a.open]
+        stub_with_ins.append({"name": "", "base": a.open.split("-", 1)[1], "clip": src["clip"], "credit": src.get("credit"),
+                              "quiet": True, "beats": src["beats"], "_long": a.open})
     for k, i in enumerate(keep):
         stub_with_ins.append({"name": "", "base": f"p{i}", "todo": f"still for phrase {i} (gallery id, ≥ 1800 px tall)",
                               "beats": (2 if k == 0 else 0) + slot_beats(by_id[i]["text"]), "zoom": "in" if k % 2 == 0 else "out"})
         for n in after.get(i, []):
             src = ins_by_name[n]
             stub_with_ins.append({"name": "", "base": n.split("-", 1)[1], "clip": src["clip"], "credit": src.get("credit"),
-                                  "quiet": True, "beats": src["beats"]})
+                                  "quiet": True, "beats": src["beats"], "_long": n})
     stub_with_ins.append({"name": "", "base": f"p{new_id}", "todo": f"still for the closing phrase {new_id}",
                           "beats": slot_beats(a.closing) + (total - beat), "zoom": "in"})
     for k, s in enumerate(stub_with_ins):
         s["name"] = f"{k:02d}-{s.pop('base')}"
-    shots_out.write_text(json.dumps({"id": sid, "bpm": 72, "format": "phone", "shots": stub_with_ins}, ensure_ascii=False, indent=1) + "\n")
+    shots_out.write_text(json.dumps({"id": sid, "bpm": 72, "format": "phone",
+                                     "shots": [{k: v for k, v in x.items() if k != "_long"} for x in stub_with_ins]}, ensure_ascii=False, indent=1) + "\n")
 
     # ---- cards
     cards_long = json.loads(cards_in.read_text()) if cards_in.exists() else {}
@@ -208,20 +223,23 @@ export const {const} = {{
     for k, s in enumerate(stub_with_ins):
         if "clip" not in s:
             continue
-        long_name = ins_names[[x for x in stub_with_ins if "clip" in x].index(s)]
-        idx = long_name[:2]
+        idx = s.pop("_long").split("-", 1)[0]  # the long's shot number, 2 or 3 digits
         for c in cards_long.get("cards", []):
-            m = re.search(rf"@s{idx}(\+[\d.]+)?\+shot$", c)
+            m = re.search(rf"@s{idx}((?:[+-][\d.]+)?\+shot)$", c)
             if m:
-                quote_cards.append(re.sub(rf"@s{idx}", f"@s{k:02d}", c))
+                quote_cards.append(c[:m.start()] + f"@s{k:02d}" + m.group(1))
+        if k == 0 and a.open and not any(q.endswith("@s00+shot") for q in quote_cards):
+            # the cold open's line is also used earlier in the long under another shot: reuse the long's hook text
+            quote_cards.append(re.sub(r"@.*$", "@s00+shot", (cards_long.get("hook") or {}).get("youtube", "")))
     cards = [f"{lid.upper()}@p{keep[1] if len(keep) > 1 else keep[0]}+0.2+3", *quote_cards,
              f"¿Y A TI? CUÉNTALO EN LOS COMENTARIOS · EL VIDEO COMPLETO ESTÁ EN EL CANAL@p{new_id}+0.5+{slot_beats(a.closing) * BEAT - 1:.0f}"]
     cards_out.write_text(json.dumps({
         "id": sid,
         "_doc": "Teaser Short (short_from_long.py). hook = the ACCUSATION in 3-7 words (rewrite it); last card = question + "
                 "pointer to the full video; the cat on the hook, the return from each insert and the close, left edge only.",
-        "hook": {"tiktok": hook, "youtube": hook},
-        "cards": cards,
+        "hook": {"tiktok": hook, "youtube": hook} if not a.open else
+                {t: next(q for q in quote_cards if q.endswith("@s00+shot")) for t in ("tiktok", "youtube")},
+        "cards": [c for c in cards if not (a.open and c.endswith("@s00+shot"))],
         # the cat: the hook, the phrase that RETURNS from each insert, the close (dedup, in order)
         "mascot": {"phrases": [[p] for p in dict.fromkeys(
             [keep[0], *[(keep + [new_id])[keep.index(h) + 1] for h in after], new_id])]},
