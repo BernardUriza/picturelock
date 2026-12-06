@@ -45,6 +45,26 @@ HEAVY = re.compile(
     | \b(?:bash|sh|zsh)\s+[^|;&]*-render\.sh\b
     """
 )
+# A video's working folders (build_<id>, recordings_<id>) are often symlinks into Archivo (garrafones,
+# 6-dic-2026, fix OK'd by Bernard): the command never spells /Volumes/Archivo, but everything it writes lands there.
+VIDEO_ID = re.compile(r"\b(?:shots/|build_|recordings_)(?P<id>[a-z0-9][a-z0-9-]*?)(?:\.json|/|\b)")
+CD = re.compile(r"(?:^|&&|;)\s*cd\s+(?P<dir>[^\s;&|]+)")
+
+
+def _writes_to_archive(command: str, cwd: Path | None) -> bool:
+    """True when every video the command names keeps its existing build_/recordings_ folders in Archivo."""
+    base = cwd
+    for m in CD.finditer(command):
+        d = Path(m.group("dir").replace("~", str(Path.home()), 1))
+        base = d if d.is_absolute() else (base / d if base else None)
+    ids = {m.group("id") for m in VIDEO_ID.finditer(command)}
+    if not ids or base is None:
+        return False
+    folders = [base / f"{kind}_{vid}" for vid in ids for kind in ("build", "recordings")]
+    present = [f for f in folders if f.exists()]
+    return bool(present) and all(EXTERNAL.match(str(f.resolve())) for f in present)
+
+
 QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 
 
@@ -69,7 +89,7 @@ def main() -> int:
         return 0
     cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
     command = event.get("tool_input", {}).get("command", "")
-    if free >= EXTERNAL_FLOOR_GIB and EXTERNAL.search(command):
+    if free >= EXTERNAL_FLOOR_GIB and (EXTERNAL.search(command) or _writes_to_archive(command, cwd)):
         return 0
     if is_heavy(command, cwd):
         print(
