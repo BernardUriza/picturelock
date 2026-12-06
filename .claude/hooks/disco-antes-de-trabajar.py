@@ -47,7 +47,9 @@ HEAVY = re.compile(
 )
 # A video's working folders (build_<id>, recordings_<id>) are often symlinks into Archivo (garrafones,
 # 6-dic-2026, fix OK'd by Bernard): the command never spells /Volumes/Archivo, but everything it writes lands there.
-VIDEO_ID = re.compile(r"\b(?:shots/|build_|recordings_)(?P<id>[a-z0-9][a-z0-9-]*?)(?:\.json|/|\b)")
+VIDEO_ID = re.compile(
+    r"(?:\b(?:shots/|build_|recordings_)|render_target\.py\s+)(?P<id>[a-z0-9][a-z0-9-]*?)(?:\.json|/|\s|$|\b)"
+)
 CD = re.compile(r"(?:^|&&|;)\s*cd\s+(?P<dir>[^\s;&|]+)")
 
 

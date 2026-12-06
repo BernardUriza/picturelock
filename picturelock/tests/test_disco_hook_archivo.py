@@ -23,6 +23,7 @@ def test_symlinked_folders_into_archivo_count(tmp_path, monkeypatch):
     work = _layout(tmp_path, tmp_path / "ext")
     monkeypatch.setattr(disco, "EXTERNAL", re.compile(re.escape(str((tmp_path / "ext").resolve()))))
     assert disco._writes_to_archive("python3 -I x/stills_to_clips.py shots/vid.json", work)
+    assert disco._writes_to_archive("python3 -I x/render_target.py vid youtube", work)
     assert disco._writes_to_archive(f"cd {work} && python3 x/stills_to_clips.py shots/vid.json", tmp_path)
 
 
