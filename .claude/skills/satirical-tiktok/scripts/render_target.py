@@ -93,8 +93,9 @@ def thumb_cover(cover: dict) -> dict:
 
 def place_hook(hook: str, cover: dict | None) -> str | None:
     """With a cover the hook card is dropped (the cover carries the accusation), unless
-    "keep_hook": then it starts when the cover ends, keeping its end."""
-    if not cover:
+    "keep_hook": then it starts when the cover ends, keeping its end. A cover with "burn": false is
+    only the thumbnail: nothing covers the opening, so the hook (the cold open's quote) stays as is."""
+    if not cover or not cover.get("burn", True):
         return hook
     if not cover.get("keep_hook"):
         return None

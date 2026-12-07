@@ -138,6 +138,7 @@ def test_render_target_drops_or_moves_the_hook_under_a_cover():
     hook = "AGUAS NEGRAS@0+1.6"
     assert rt.place_hook(hook, None) == hook
     assert rt.place_hook(hook, {"title": "x"}) is None
+    assert rt.place_hook(hook, {"title": "x", "burn": False}) == hook  # thumbnail only: the cold open keeps its card
     assert rt.place_hook("AGUAS@0+2.4", {"keep_hook": True, "seconds": 1.2}) == "AGUAS@1.200+1.200"
     with pytest.raises(SystemExit):
         rt.place_hook(hook, {"keep_hook": True})  # 0.4 s left after the cover: a flash
