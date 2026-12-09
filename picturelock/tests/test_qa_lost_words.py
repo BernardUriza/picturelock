@@ -93,3 +93,11 @@ def test_a_join_that_blurs_the_seam_is_not_lost():
     assert lost_runs("En Briones, cuatro años después", "Embriones, cuatro años después") == []
     assert lost_runs("que te atiende el doctor", "que y a fin del doctor") == ["te atiende el"]
     assert lost_runs("y en Briones sancionó la tala", "y sancionó la tala") == ["en briones"]
+
+
+def test_percent_and_mixed_numbers_are_not_lost():
+    """imss-120, 2026-12-08: Arbor said «cuarenta y uno por ciento» and «mil noventa y dos»; Whisper
+    wrote «41%» and «1,092». Same words. A percent or a number really dropped is still a loss."""
+    assert lost_runs("381 reparaciones concluidas y 41 por ciento.", "381 reparaciones concluidas y 41%.") == []
+    assert lost_runs("la lámina dice 45 por ciento y mil 92 acciones", "la lámina dice 45% y 1,092 acciones") == []
+    assert lost_runs("la lámina dice 45 por ciento y mil 92 acciones", "la lámina dice y acciones") != []

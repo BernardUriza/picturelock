@@ -128,6 +128,9 @@ def _transcribe_one(
 def _normalize(text: str) -> list[str]:
     """Tokenize for comparison: lowercase, strip punctuation, split on whitespace."""
     # \w is Unicode-aware: "grúas" stays one token instead of "gr as".
+    # Whisper writes "41 por ciento" as "41%": the same words, so "%" reads as them (imss-120,
+    # 2026-12-08: three phrases flagged "lost: «por ciento»" that Arbor had said in full).
+    text = re.sub(r"(\d)\s*%", r"\1 por ciento ", text)
     cleaned = re.sub(r"[^\w\s']", " ", text.lower())
     return cleaned.split()
 
@@ -161,6 +164,16 @@ def _near_words(exp: list[str], act: list[str]) -> bool:
         for e, a in zip(exp, act))
 
 
+# Number words a script mixes with digits ("mil 92") that Whisper writes as one figure ("1,092").
+NUMBER_WORDS = {"mil", "millón", "millon", "millones", "cien", "ciento", "cientos"}
+
+
+def _number_spelled(exp: list[str], act: list[str]) -> bool:
+    """"mil 92" heard as "1,092" (normalized "1 092"): the same number, written as digits."""
+    return bool(act) and all(a.isdigit() for a in act) and all(
+        e.isdigit() or e in NUMBER_WORDS for e in exp)
+
+
 def lost_runs(expected: str, actual: str) -> list[str]:
     """The runs of >= LOST_RUN_MIN script words that the transcript drops or replaces.
 
@@ -182,6 +195,7 @@ def lost_runs(expected: str, actual: str) -> list[str]:
                 and difflib.SequenceMatcher(a=e, b=a, autojunk=False).ratio() >= JOIN_NEAR)
     return [" ".join(exp_tokens[i1:i2]) for op, i1, i2, j1, j2 in matcher.get_opcodes()
             if (op == "delete" or op == "replace" and not all(t.isdigit() for t in exp_tokens[i1:i2])
+                and not _number_spelled(exp_tokens[i1:i2], act_tokens[j1:j2])
                 and not same_letters(i1, i2, j1, j2) and not near_join(i1, i2, j1, j2)
                 and not _near_words(exp_tokens[i1:i2], act_tokens[j1:j2]))
             and i2 - i1 >= LOST_RUN_MIN]
