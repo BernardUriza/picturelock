@@ -201,6 +201,15 @@ def lost_runs(expected: str, actual: str) -> list[str]:
             and i2 - i1 >= LOST_RUN_MIN]
 
 
+def heard_in_words(lost: list[str], words: list[dict]) -> list[str]:
+    """Drop the runs that Whisper's own word-level pass did hear. The segment text and the word
+    stamps are two readings of the same audio; when the words carry the run in order, it was said
+    and the segment text misspelled it (gobekli-ixtepete 2026-12-09: «del ejido» stamped at
+    1.98–2.29 s while the segment text read «de Elegido»)."""
+    heard = " " + " ".join(_normalize(" ".join(w.get("word", "") for w in words or []))) + " "
+    return [run for run in lost if f" {run} " not in heard]
+
+
 _SEVERITY = {"PASS": 0, "REVIEW": 1, "RE-RECORD": 2}
 
 
@@ -219,7 +228,7 @@ def verdict(t: PhraseTranscript) -> str:
         head = "RE-RECORD"
         if t.flag:
             detail = [f"heard {t.similarity:.0%} of the script"]
-    elif lost := lost_runs(t.expected_text, t.full_text):
+    elif lost := heard_in_words(lost_runs(t.expected_text, t.full_text), t.words):
         head, detail = "REVIEW", ["lost: " + " · ".join(f"«{run}»" for run in lost)]
     else:
         head = "PASS" if t.similarity >= 0.85 else "REVIEW"

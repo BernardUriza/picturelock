@@ -101,3 +101,24 @@ def test_percent_and_mixed_numbers_are_not_lost():
     assert lost_runs("381 reparaciones concluidas y 41 por ciento.", "381 reparaciones concluidas y 41%.") == []
     assert lost_runs("la lámina dice 45 por ciento y mil 92 acciones", "la lámina dice 45% y 1,092 acciones") == []
     assert lost_runs("la lámina dice 45 por ciento y mil 92 acciones", "la lámina dice y acciones") != []
+
+
+EJIDO = "Un mes después, la asamblea del ejido votó 36 a favor."
+EJIDO_SEGMENT = "Un mes después, la Asamblea de Elegido votó 36 a favor."
+
+
+def _words(text: str) -> list[dict]:
+    return [{"word": w, "start": 0.0, "end": 0.1} for w in text.split()]
+
+
+def test_a_run_the_word_stamps_heard_is_not_lost() -> None:
+    """gobekli-ixtepete 2026-12-09: the segment text read «de Elegido», the word stamps «del ejido»."""
+    t = PhraseTranscript(phrase_id=12, expected_text=EJIDO, audio_path=Path("phrase-12.mp3"), duration=5.0,
+                         segments=[], full_text=EJIDO_SEGMENT, similarity=0.9, words=_words(EJIDO))
+    assert verdict(t) == "PASS"
+
+
+def test_a_run_missing_from_the_word_stamps_too_stays_lost() -> None:
+    t = PhraseTranscript(phrase_id=1, expected_text=SCRIPT, audio_path=Path("p.mp3"), duration=7.0,
+                         segments=[], full_text=SWALLOWED, similarity=0.851, words=_words(SWALLOWED))
+    assert verdict(t) == "REVIEW (lost: «te atiende el»)"
