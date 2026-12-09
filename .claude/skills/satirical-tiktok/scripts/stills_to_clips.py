@@ -128,6 +128,15 @@ def probe(path: Path) -> tuple[int, int]:
     return st["width"], st["height"]
 
 
+def start_inside(name: str, src: Path, t0: float) -> None:
+    """Refuse footage whose `from` is at or past its end: ffmpeg -ss past the end next to a looped still waits
+    forever for a frame (a card hung 81 min over an 8.5 s video asked from 13.5 s, 9-dic-2026)."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)],
+                         capture_output=True, text=True, check=True).stdout.strip()
+    if out and t0 >= float(out) - 0.1:
+        sys.exit(f"{name}: starts at {t0}s but {src.name} lasts {float(out):.2f}s")
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -325,6 +334,7 @@ def render_broll(s: dict, i: int, n_shots: int, n: int, out_dir: Path, W: int, H
     """A silent b-roll excerpt: n frames of the source from `from`, fitted, credit like a still's."""
     src = Path(s["clip"]["src"]).expanduser()
     t0 = float(s["clip"]["from"])
+    start_inside(s["name"], src, t0)
     # "crop_bottom": 0.2 drops the source's own lower third, which our caption would land on (source_crop).
     crop = source_crop(s)
     # "card_over": true keeps the frame full under a card: footage with nobody speaking (a game plate),
@@ -389,6 +399,7 @@ def render_behind(s: dict, card: Path, i: int, n_shots: int, n: int, out_dir: Pa
     if not behind.get("credit"):
         sys.exit(f"{s['name']}: footage behind a card needs its credit")
     src = Path(behind["src"]).expanduser()
+    start_inside(s["name"], src, float(behind["from"]))
     top, height = text_band(card, H)
     k = BEHIND_BG
     fs = round(H * 0.026) if W > H else 30
