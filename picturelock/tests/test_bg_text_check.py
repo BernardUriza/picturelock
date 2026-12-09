@@ -101,3 +101,14 @@ def test_inserts_and_memes_are_not_card_shots() -> None:
     ]}
     cards = {"cards": ["«CITA»@s001+shot", "MEME@s002+shot", "DATO@s003+shot"]}
     assert [s["name"] for s in bg.card_shots(spec, cards, {})] == ["003-broll", "004-card"]
+
+
+def test_extract_samples_inside_footage_shorter_than_its_shot(tmp_path: Path) -> None:
+    """A 2 s clip under a 10 s card (the shot holds its last frame): every sample is a real frame (9-dic-2026)."""
+    bg = _script("bg_text_check")
+    src = tmp_path / "short.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=gray:s=320x180:d=2",
+                    "-c:v", "libx264", str(src)], check=True)
+    shot = {"name": "x", "beats": 12, "file": "card.png", "behind": {"src": str(src), "from": 0.5, "credit": "c"}}
+    frames = bg.extract(shot, 72, 320, 180, tmp_path)
+    assert frames and all(p.exists() for p in frames)

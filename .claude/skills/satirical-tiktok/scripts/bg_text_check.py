@@ -78,6 +78,11 @@ def extract(s: dict, bpm: float, W: int, H: int, out_dir: Path) -> list[Path]:
     src, t0, crop = background(s)
     vf = f"{source_crop(crop)},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
     length = s["beats"] * 60 / bpm
+    if t0 is not None:  # footage shorter than its shot holds its last frame (tpad): sample within the source
+        dur = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)],
+                             capture_output=True, text=True, check=True).stdout.strip()
+        if dur:
+            length = min(length, max(float(dur) - t0 - 0.2, 0.0))
     frames = []
     for k, at in enumerate(SAMPLES if t0 is not None else (None,)):
         png = out_dir / f"{s['name']}-{k}.png"
