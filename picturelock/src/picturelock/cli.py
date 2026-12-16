@@ -954,6 +954,24 @@ def mascot_cmd(
                   f"{f' + {len(watch)} watched memes' if watch else ''} -> {out}")
 
 
+@app.command(name="parrot")
+def parrot_cmd(
+    voice: Annotated[Path, typer.Option("--voice", help="Voice file the budgie speaks (mp3/wav).",
+                                        exists=True, file_okay=True, dir_okay=False)],
+    output: Annotated[Path, typer.Option("--output", "-o", help="Output MP4, 1080x1920, with the voice.")],
+    geometry: Annotated[
+        Path,
+        typer.Option("--geometry", help="The drawing's geometry (parraleak.json next to the PNG).",
+                     exists=True, file_okay=True, dir_okay=False),
+    ] = Path("mascot/parraleak/parraleak.json"),
+) -> None:
+    """Parraleak, the channel's budgie, speaks a voice file: the whole beak lifts on each heard word."""
+    from picturelock.parrot import render_parrot
+    r = render_parrot(voice.resolve(), geometry.resolve(), output.resolve())
+    console.print(f"[bold green]parrot[/bold green] {r['frames']} frames, {r['seconds']:.2f} s, "
+                  f"beak open {r['beak_open']}, {r['words']} words -> {output}")
+
+
 @app.command(name="zoom")
 def zoom_cmd(
     input: Annotated[
