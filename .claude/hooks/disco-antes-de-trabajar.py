@@ -70,6 +70,24 @@ def _writes_to_archive(command: str, cwd: Path | None) -> bool:
 QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
 
 
+# The image gallery keeps its files in Archivo behind a symlink (gallery/images, since 2026-11-30), so
+# `gallery fetch-commons` never spells /Volumes/Archivo either (Bernard, 2026-12-17, OK to count it).
+GALLERY = re.compile(r"\bgallery\s+(?:fetch-commons|add-commons)\b")
+
+
+def _gallery_in_archive(command: str, cwd: Path | None) -> bool:
+    """True when the command's only heavy work is a gallery fetch and gallery/images already lives in Archivo."""
+    base = cwd
+    for m in CD.finditer(command):
+        d = Path(m.group("dir").replace("~", str(Path.home()), 1))
+        base = d if d.is_absolute() else (base / d if base else None)
+    bare = QUOTED.sub(" ", command)
+    if base is None or not GALLERY.search(bare) or HEAVY.search(GALLERY.sub(" ", bare)):
+        return False
+    images = base / "gallery" / "images"
+    return images.exists() and bool(EXTERNAL.match(str(images.resolve())))
+
+
 def free_gib() -> float:
     return shutil.disk_usage("/").free / 2**30
 
@@ -91,7 +109,9 @@ def main() -> int:
         return 0
     cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
     command = event.get("tool_input", {}).get("command", "")
-    if free >= EXTERNAL_FLOOR_GIB and (EXTERNAL.search(command) or _writes_to_archive(command, cwd)):
+    if free >= EXTERNAL_FLOOR_GIB and (
+        EXTERNAL.search(command) or _writes_to_archive(command, cwd) or _gallery_in_archive(command, cwd)
+    ):
         return 0
     if is_heavy(command, cwd):
         print(
