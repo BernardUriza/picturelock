@@ -213,6 +213,43 @@ def source_crop(d: dict) -> str:
     return f"crop=iw*{1 - l - r:.3f}:ih*{1 - t - b:.3f}:iw*{l:.3f}:ih*{t:.3f}"
 
 
+ZOOM_MAX = 0.2          # a long shot ends 20 % in (or starts there, for "out")
+ZOOM_PER_SECOND = 0.02  # ...but never faster than this: a 2-beat still that zoomed 20 % in 1.7 s shook
+SUPERSAMPLE = 4         # zoompan rounds its window to whole pixels; at 2x the picture stepped back and forth
+
+
+def zoom_amount(n: int) -> float:
+    """How far a still of n frames zooms: ZOOM_MAX on a long shot, less on a short one (same speed for all)."""
+    return min(ZOOM_MAX, ZOOM_PER_SECOND * n / FPS)
+
+
+def ken_burns(n: int, direction: str, W: int, H: int, crop: str | None) -> str:
+    """The filter chain that turns one still into n frames of slow zoom, W x H.
+
+    crop = the ffmpeg crop of the still's own pixels, or None for "fit" (the whole still, centred over a
+    blurred, darkened copy of itself). Bernard, 2026-12-17, on osorio's first minute (six stills of 2-4 beats
+    in a row): «empieza como a temblar la pantalla». Measured on those clips: the still's edge stepped 1 px
+    backwards several times a second. Two causes, both here: zoompan positions its window in whole input
+    pixels (so the input is SUPERSAMPLE times the output, and the error stays under a quarter pixel), and a
+    fixed 20 % zoom on a 1.7 s shot is a lunge (so short shots zoom less, at the long shots' pace)."""
+    amount = zoom_amount(n)
+    step = amount / n
+    z = f"min(1+{step:.6f}*on,{1 + amount:.4f})" if direction == "in" else f"max({1 + amount:.4f}-{step:.6f}*on,1)"
+    SW, SH = W * SUPERSAMPLE, H * SUPERSAMPLE
+    if crop is None:
+        fh = SH * 92 // 100 // 2 * 2   # 4 % of air above and below at the zoom's widest
+        fw = SW * 92 // 100 // 2 * 2   # ...and left/right: a WIDE still (a 16:9 cover in a phone frame,
+        # halloween-short-2 2026-10-31) scaled to the full height overflowed the frame and was cropped,
+        # exactly what "fit" exists to avoid; decrease bounds both sides. The backdrop is blurred small and
+        # then enlarged: a blur looks the same and costs far less to compute.
+        frame = (f"split=2[bg][fg];[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"gblur=sigma=30,eq=brightness=-0.22:saturation=0.8,scale={SW}:{SH}[b];"
+                 f"[fg]scale={fw}:{fh}:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2")
+    else:
+        frame = f"{crop},scale={SW}:{SH}"
+    return f"{frame},zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n}:s={W}x{H}:fps={FPS}"
+
+
 def bed_db(s: dict) -> float | None:
     """The bed's duck under an insert: "bed_db" as given, MEME_BED_DB for a "meme", else None
     (silent bed). Also checks the shot's "cat" flags, which only an insert may carry."""
@@ -559,20 +596,7 @@ def main(spec_path: str) -> None:
         x = max(0, min(iw - cw, round(iw * s.get("cx", 0.5) - cw / 2)))
         y = max(0, min(ih - ch, round(ih * s.get("cy", 0.5) - ch / 2)))
         n = s["beats"] * fpb
-        step = 0.2 / n
-        z = f"min(1+{step:.6f}*on,1.2)" if s.get("zoom", "in") == "in" else f"max(1.2-{step:.6f}*on,1)"
-        if s.get("fit"):
-            fh = H * 2 * 92 // 100 // 2 * 2   # 4 % of air above and below at the zoom's widest
-            fw = W * 2 * 92 // 100 // 2 * 2   # ...and left/right: a WIDE still (a 16:9 cover in a phone
-            # frame, halloween-short-2 2026-10-31) scaled to the full height overflowed the frame and
-            # was cropped, exactly what "fit" exists to avoid; decrease bounds both sides
-            frame = (f"split=2[bg][fg];[bg]scale={W * 2}:{H * 2}:force_original_aspect_ratio=increase,"
-                     f"crop={W * 2}:{H * 2},gblur=sigma=60,eq=brightness=-0.22:saturation=0.8[b];"
-                     f"[fg]scale={fw}:{fh}:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2")
-        else:
-            frame = f"crop={cw}:{ch}:{x}:{y},scale={W * 2}:{H * 2}"
-        vf = (f"{frame},"
-              f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n}:s={W}x{H}:fps={FPS}")
+        vf = ken_burns(n, s.get("zoom", "in"), W, H, None if s.get("fit") else f"crop={cw}:{ch}:{x}:{y}")
         if i == 0:
             vf += ",fade=t=in:st=0:d=0.5"
         if i == len(shots) - 1:
