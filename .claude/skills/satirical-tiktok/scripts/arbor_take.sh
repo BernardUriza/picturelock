@@ -2,6 +2,7 @@
 # Record the WHOLE script as ONE Arbor take (ChatGPT "Read aloud" voice) via arbor-tts.
 #
 #   arbor_take.sh <take.txt> <out.mp3> [conv_state_file]
+#   ARBOR_VOICE=maple arbor_take.sh <take.txt> <out.mp3>      # another Read Aloud voice
 #
 # take.txt comes from `phrases.mjs script-<id>.js take`. Output goes to
 # picturelock/voiceover/takes/<id>-arbor.mp3, then `picturelock split-take`.
@@ -71,7 +72,13 @@ export CDP_URL=http://127.0.0.1:9333 CONV_STATE_FILE="$conv"
 # state file is dropped and the take reruns once, adopting the closest existing Mirror chat above.
 # ARBOR_ALLOW_NEW_CHAT=1 is the explicit, one-take escape hatch; never set it in a script.
 log=$(mktemp)
-if ! node src/cli.js "$text" arbor "$out_abs" 2> >(tee "$log" >&2); then
+# The voice is per take: ARBOR_VOICE=maple for the videos the budgie narrates (Bernard, 2026-12-28:
+# «maple se queda!»); Arbor stays the default for what was recorded with the cat. The account's
+# read_aloud_model must match the voice BEFORE the take: `legacy` for Arbor (gone on 2027-01-05),
+# `latest` for Maple. This script does not switch it.
+voice=${ARBOR_VOICE:-arbor}
+echo "voice: $voice" >&2
+if ! node src/cli.js "$text" "$voice" "$out_abs" 2> >(tee "$log" >&2); then
   if grep -q "is not accessible" "$log" && [ -z "${ARBOR_TAKE_RETRIED:-}" ]; then
     echo "the saved Mirror chat is gone: adopting the closest existing one and retrying once" >&2
     rm -f "$conv"; rm -f "$log"
