@@ -14,6 +14,9 @@
 # The CLI does not load .env by itself: CHATGPT_GPT_URL (the echo GPT) comes from it.
 set -euo pipefail
 
+# Read the caller's voice NOW: arbor-tts's .env (sourced below) sets ARBOR_VOICE=arbor and would
+# overwrite it (2026-12-28: a take asked for maple came out in Arbor).
+voice=${ARBOR_VOICE:-arbor}
 take=${1:?take.txt}
 out=${2:?out.mp3}
 # ONE Mirror chat for every take, every session (Bernard, 2026-10-08: "siempre utilice el mirror
@@ -76,7 +79,6 @@ log=$(mktemp)
 # «maple se queda!»); Arbor stays the default for what was recorded with the cat. The account's
 # read_aloud_model must match the voice BEFORE the take: `legacy` for Arbor (gone on 2027-01-05),
 # `latest` for Maple. This script does not switch it.
-voice=${ARBOR_VOICE:-arbor}
 echo "voice: $voice" >&2
 if ! node src/cli.js "$text" "$voice" "$out_abs" 2> >(tee "$log" >&2); then
   if grep -q "is not accessible" "$log" && [ -z "${ARBOR_TAKE_RETRIED:-}" ]; then
