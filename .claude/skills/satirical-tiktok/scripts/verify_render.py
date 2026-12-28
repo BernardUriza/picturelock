@@ -38,11 +38,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+# Where the voice bundles live. picturelock/voiceover is a symlink to the external disk; a video recorded
+# while that disk is away keeps its bundle elsewhere and points here (2026-12-28, bahia-banderas).
+VOICEOVER = os.environ.get("PICTURELOCK_VOICEOVER", "voiceover")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bg_text_check  # noqa: E402
@@ -318,7 +323,7 @@ def main(vid: str, scratch: Path, upto: str, platform: str = "tiktok") -> int:
         missing = [a for a, _, _ in expected if not (rec / a).exists()]
         if missing:
             fails.append(f"recordings_{vid}: insert audio missing {missing}")
-        man = Path(f"voiceover/{vid}-demo/manifest.json")
+        man = Path(f"{VOICEOVER}/{vid}-demo/manifest.json")
         if man.exists():
             for p_ in json.loads(man.read_text())["phrases"]:
                 for a, st, en in expected:
@@ -345,7 +350,7 @@ def main(vid: str, scratch: Path, upto: str, platform: str = "tiktok") -> int:
             fails.append(f"{music_spec}: {m['bars']} bars = {m['bars'] * m.get('beats_per_bar', 4)} "
                          f"beats, the shots span {beats}")
 
-    bundle = Path(f"voiceover/{vid}-demo")
+    bundle = Path(f"{VOICEOVER}/{vid}-demo")
     script = Path(f"script-{vid}.js")
     if (bundle / "manifest.json").exists() and script.exists():
         said = [p["text"] for p in json.loads((bundle / "manifest.json").read_text())["phrases"]]

@@ -57,10 +57,15 @@ the ones that opened on a topic kept under half.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+# Where the voice bundles live. picturelock/voiceover is a symlink to the external disk; a video recorded
+# while that disk is away keeps its bundle elsewhere and points here (2026-12-28, bahia-banderas).
+VOICEOVER = os.environ.get("PICTURELOCK_VOICEOVER", "voiceover")
 
 HOOK_DEADLINE = 3.0
 ANCHOR = re.compile(r"^(?P<text>.*)@(?P<kind>[ps])(?P<id>\d+)(?P<offset>[+-]\d+(?:\.\d+)?)?"
@@ -163,7 +168,7 @@ def main(vid: str, target: str) -> int:
     if not hook:
         print(f"cards/{vid}.json has no hook for {target} (nor a tiktok one)")
         return 1
-    starts = phrase_starts(Path(f"voiceover/{vid}-demo/manifest.json"))
+    starts = phrase_starts(Path(f"{VOICEOVER}/{vid}-demo/manifest.json"))
     shots = shot_spans(Path(f"shots/{vid}.json"))
     hook = resolve_card(hook, starts, shots)
     start = float(hook.rpartition("@")[2].partition("+")[0])
@@ -214,7 +219,7 @@ def main(vid: str, target: str) -> int:
     if spec.get("mascot") or watched:
         cat = build / f"{vid}-mascot.mp4"
         mascot = ["uv", "run", "picturelock", "mascot", "--video", str(video),
-                  "--voiceover", f"voiceover/{vid}-demo", "--cards", f"cards/{vid}.json", "-o", str(cat)]
+                  "--voiceover", f"{VOICEOVER}/{vid}-demo", "--cards", f"cards/{vid}.json", "-o", str(cat)]
         if Path(f"shots/{vid}.json").exists():      # the cat stays off "receipt": true shots
             mascot += ["--shots", f"shots/{vid}.json"]
         print(" ".join(mascot))
