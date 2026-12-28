@@ -60,6 +60,12 @@ def test_insertos_blocks_a_new_id_without_its_own_sources(tmp_path):
     assert _run_insertos("arbor_take.sh voiceover/takes/agua-nuevo-tema.txt o.mp3", tmp_path) == 2
 
 
+def test_insertos_lets_only_the_voice_sample_through(tmp_path):
+    assert _run_insertos("arbor_take.sh /tmp/take-prueba-voz.txt voiceover/takes/prueba-voz/1.mp3", tmp_path) == 0
+    assert _run_insertos("arbor_take.sh /tmp/take-prueba-voz-agua.txt o.mp3", tmp_path) == 2
+    assert _run_insertos("arbor_take.sh /tmp/take-prueba.txt o.mp3", tmp_path) == 2
+
+
 def test_insertos_sees_a_take_inside_a_script(tmp_path):
     (tmp_path / "t.sh").write_text("A=x/arbor_take.sh\n$A voiceover/takes/nuevo-sin-expediente.txt o.mp3\n")
     assert _run_insertos("bash t.sh", tmp_path) == 2

@@ -11,7 +11,8 @@ no `build_diagrams/` clip. A Short (<id>-short), a chapter or patch take (<id>-c
 or a split take (<id>-take-a) may use the long video's sources file and shot list: only those
 known suffixes are stripped. A new id is never matched to a shorter, unrelated one (on 2026-12-04
 `agua-nuevo-tema` passed on the inserts of sources-agua.md). The take may run inside a script
-or a `bash -c` body (_shell.py).
+or a `bash -c` body (_shell.py). The one id that passes without an expediente is `prueba-voz`, a
+voice sample that goes into no video.
 
 Also blocks when the sources file has a "## Contraste" block with no line
 "**Síntesis de Bernard:** <text>": the two sides are gathered for him, and the call is his
@@ -40,6 +41,9 @@ TAKE = re.compile(r"arbor_take\.sh\b(?P<args>[^|;&]*)")
 # Suffixes that still belong to the video: a Short or Reel, a chapter, a patch, a part, a split take.
 SUFFIX = re.compile(r"-(?:(?:short|reel)-?\d*|[cp]\d+|\d+|take(?:-[a-z0-9]+)?|arbor|demo)$")
 TAKE_ID = re.compile(r"(?:take-|/)(?P<id>[a-z0-9][a-z0-9-]*?)(?:-arbor\.mp3|\.txt)\b")
+# A voice sample is not a video: it has no expediente, no inserts and no shot list. Bernard, 2026-12-28,
+# when Read Aloud legacy was a week from its end and the new voices had to be compared: only this exact id.
+VOICE_TEST = "prueba-voz"
 
 
 def _video_id(args: str) -> str | None:
@@ -90,7 +94,7 @@ def main() -> None:
     cwd = Path(event["cwd"]) if isinstance(event.get("cwd"), str) else None
     for text in pieces(command, cwd):
         for m in TAKE.finditer(text):
-            if vid := _video_id(m.group("args")):
+            if (vid := _video_id(m.group("args"))) and vid != VOICE_TEST:
                 check(vid)
 
 
