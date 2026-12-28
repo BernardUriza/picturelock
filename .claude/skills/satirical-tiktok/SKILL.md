@@ -718,6 +718,11 @@ audio cut at a silence, recorded as `edit` in the bundle manifest).
   ends at the cut and the watching cat enters after it. No `"mascot"` phrases needed: render_target
   runs the mascot step when a shot has `"cat"`. Only one placement per video for now (two memes with
   different clips/sides are refused).
+- **The budgie instead of the cat**: `"mascot": {"character": "parraleak", "phrases": [...]}` in
+  `cards/<id>.json` (or `picturelock mascot --character parraleak`, which wins). Same phrases, sides,
+  faces and `"cat": "watch"` shots; the beak opens on the heard words instead of visemes. On
+  `laugh@k` it shuts its eye and chatters; on `wide@k` its eye grows. A Short cut from the long needs
+  the `"character"` key in its own cards file.
 - `uv run picturelock transcribe --voiceover voiceover/<id>-demo --language es` before the cat:
   its mouth follows the per-phrase Whisper word stamps (letters from the script, by count).
 - `render_target.py <id> youtube` runs `picturelock mascot` (→ `<id>-mascot.mp4`, cached) then

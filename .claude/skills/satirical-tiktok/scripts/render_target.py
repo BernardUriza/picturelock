@@ -29,7 +29,9 @@ The reel target applies Meta's Reels spec (picturelock burn-subtitles --target r
 
 The cat: when cards/<id>.json has "mascot": {"phrases": [[0, 1], [5, 6], ...]}, the mastered
 video first goes through `picturelock mascot` (build_<id>/<id>-mascot.mp4, cached) and the
-captions are burned on that, so the cat sits under the cards and the captions.
+captions are burned on that, so the cat sits under the cards and the captions. The budgie takes
+its place with "mascot": {"character": "parraleak", "phrases": [...]}: `picturelock mascot` reads
+the whole block from --cards, so there is nothing to pass on here.
 
 An intro song: "intro_song": {"file", "from", "to", "gain_db", "fade_out_at", "bed_in": [a, b]}
 mixes that span of a (private, never committed) audio file at the start, fading out from

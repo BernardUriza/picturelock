@@ -908,7 +908,7 @@ def diagram_cmd(
 def mascot_cmd(
     video: Annotated[
         Path,
-        typer.Option("--video", help="Video to put the cat on (typically <id>-mastered.mp4).",
+        typer.Option("--video", help="Video to put the mascot on (typically <id>-mastered.mp4).",
                      exists=True, file_okay=True, dir_okay=False),
     ],
     voiceover: Annotated[
@@ -921,15 +921,22 @@ def mascot_cmd(
         typer.Option("--cards", help='cards/<id>.json; its "mascot" key lists the phrase groups '
                      'the cat speaks, e.g. {"phrases": [[0, 1], [5, 6], [28]]}, and optional '
                      '"faces": {"6": "wide@3", "28": "deadpan", "9": "laugh@4"} (wide | squint '
-                     '| laugh from word k, deadpan after the phrase).',
+                     '| laugh from word k, deadpan after the phrase) and '
+                     '"character": "parraleak" (default "cat").',
                      exists=True, file_okay=True, dir_okay=False),
     ],
     output: Annotated[Path, typer.Option("--output", "-o", help="Output MP4 (audio copied).")],
+    character: Annotated[
+        str | None,
+        typer.Option("--character", help='Who is on screen: cat | parraleak (the budgie). Default: '
+                     'the cards file\'s "mascot": {"character": ...}, else the cat.'),
+    ] = None,
     geometry: Annotated[
-        Path,
-        typer.Option("--geometry", help="The drawing's geometry (cat.json next to the PNG).",
+        Path | None,
+        typer.Option("--geometry", help="The drawing's geometry, next to its PNG (default: the "
+                     "character's, mascot/cat.json or mascot/parraleak/parraleak.json).",
                      exists=True, file_okay=True, dir_okay=False),
-    ] = Path("mascot/cat.json"),
+    ] = None,
     shots: Annotated[
         Path | None,
         typer.Option("--shots", help='shots/<id>.json: the cat stays off every shot marked '
@@ -938,9 +945,16 @@ def mascot_cmd(
                      exists=True, file_okay=True, dir_okay=False),
     ] = None,
 ) -> None:
-    """The PlusvalíaLeaks cat speaks the chosen phrases, lip-synced, from a bottom corner."""
-    from picturelock.mascot import receipt_spans, render_mascot, watch_spans
+    """The channel's mascot (the cat, or the budgie) speaks the chosen phrases from a bottom corner."""
+    from picturelock.mascot import CHARACTERS, receipt_spans, render_mascot, watch_spans
     spec = json.loads(cards.read_text()).get("mascot") or {}
+    character = character or spec.get("character") or "cat"
+    if character not in CHARACTERS:
+        raise typer.BadParameter(f"{character!r}: expected one of {', '.join(CHARACTERS)}",
+                                 param_hint="--character")
+    geometry = geometry or CHARACTERS[character]
+    if not geometry.is_file():
+        raise typer.BadParameter(f"{geometry} does not exist", param_hint="--geometry")
     shot_doc = json.loads(shots.read_text()) if shots else None
     watch = watch_spans(shot_doc) if shot_doc else []
     if not spec.get("phrases") and not watch:
@@ -949,7 +963,8 @@ def mascot_cmd(
     out = render_mascot(video=video.resolve(), voiceover=voiceover.resolve(),
                         groups=spec.get("phrases", []), geometry=geometry.resolve(),
                         output=output.resolve(), faces=spec.get("faces"),
-                        blocked=receipt_spans(shot_doc) if shot_doc else None, watch=watch)
+                        blocked=receipt_spans(shot_doc) if shot_doc else None, watch=watch,
+                        character=character)
     console.print(f"[bold green]mascot[/bold green] {len(spec.get('phrases', []))} appearances"
                   f"{f' + {len(watch)} watched memes' if watch else ''} -> {out}")
 

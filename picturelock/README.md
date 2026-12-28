@@ -36,7 +36,8 @@ screencast demo (`activist`).
 | `srt_tools.py`, `burn_subtitles.py`, `assemble.py` | captions, the vertical/16:9 renders with cards and hook, demo assembly |
 | `cover.py`, `thumbnail.py` | Shorts cover frame; series thumbnail in the 3:4 grid band |
 | `diagram.py` | animated explainer diagrams, a whole number of beats |
-| `mascot.py`, `mascot_motion.py` | the PlusvalíaLeaks cat: sprite swap lip-sync, idle motion, reacts to receipts |
+| `mascot.py`, `mascot_motion.py` | the PlusvalíaLeaks cat: sprite swap lip-sync, idle motion, reacts to receipts. `--character parraleak` stages the budgie instead |
+| `parrot.py` | the budgie: cutout rig, beak on the heard words; `picturelock parrot` renders it alone |
 | `gallery.py` | the private image library: search, fetch from Commons, record use, credits |
 
 ## Requirements

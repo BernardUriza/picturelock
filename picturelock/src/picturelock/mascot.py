@@ -44,6 +44,13 @@ non-English mode ignores the script. So:
   its lids half down, looks at the speaker, blinks once and leaves the same way
   (``watch_act``): it is being told off, it does not answer.
 
+- **The budgie** (``character="parraleak"``, 2026-12): the same show with another actor. Phrases,
+  sides, placement, spring, nods, blinks and faces come from the functions above; only the
+  drawing (``parrot.compose_bird``) and the mouth change: no visemes, the beak opens on the words
+  Whisper heard (``bird_beak``). The drawing faces left, so on the left side it is mirrored and
+  always looks into the frame. On 16:9 the frame edge cuts it at the chest (``BIRD``), which
+  hides the drawing's flat cut under the belly; on a phone the whole bird shows, but its tail.
+
 Sprites and frames are cached under the output's build dir; the overlay re-runs only when the
 video, the bundle, the spec or the drawing change.
 """
@@ -69,6 +76,7 @@ from scipy import ndimage as nd
 
 from picturelock.ffmpeg_runner import cached_run, ffmpeg_bin, is_cached, probe_duration, probe_video
 from picturelock.burn_subtitles import BOTTOM_UI, SUBTITLE_LINES, TOP_SAFE
+from picturelock.parrot import compose_bird, load_rig, phrase_beak
 from picturelock.mascot_motion import (
     BLINK, GESTURES, NOD_LEAD, PAUSE_S, blink_track, gaze_track, gesture, idle, nod_track, parse_faces,
     presence, squash_stretch, stress_peaks,
@@ -108,6 +116,24 @@ WIDE_EYES, WIDE_POP = 1.14, 0.07
 PIVOT_Y = 0.9               # the neck, as a fraction of the head's height
 PAD = 24
 STAGE_MARGIN = 0.16          # of the head height, around the old canvas
+
+# Who is on screen -> its geometry file.
+CHARACTERS = {"cat": Path("mascot/cat.json"), "parraleak": Path("mascot/parraleak/parraleak.json")}
+
+
+@dataclass(frozen=True)
+class BirdLayout:
+    size: float             # whole drawing (head to tail tip) per unit of the cat's head height
+    cut_frac: float         # slice of the canvas past the frame edge, see placement()
+    aside: float            # and this much further past the side edge: its beak off the captions
+
+
+BIRD = {"landscape": BirdLayout(2.2, 0.55, 0.1), "portrait": BirdLayout(1.5, 0.45, 0.0)}
+BIRD_VERSION = 1            # bump when the bird is drawn differently from the same inputs
+BIRD_PIVOT_Y = 0.55         # it tips around its belly, not around its tail
+BIRD_LID = {"open": 0.0, "half": 0.5, "closed": 1.0, "laugh": 1.0}
+BIRD_LAUGH = {"L1": 2, "L2": 1, "D": 2, "C": 1, "X": 0}   # the laugh's mouths as beak levels
+BIRD_WIDE_EYE = 1.35        # its eye is a dot: the cat's 1.14 would not show
 
 
 # ── art ───────────────────────────────────────────────────────────────────────────────────
@@ -756,7 +782,8 @@ class _Stage:
     around its neck. At rest it sits exactly where the old fixed pose sat (scaled to ``height``,
     leaning LEAN_DEG, shadow PAD), so ``placement`` keeps working in ``legacy`` canvas terms."""
 
-    def __init__(self, crop_w: int, crop_h: int, height: int):
+    def __init__(self, crop_w: int, crop_h: int, height: int, pivot_y: float = PIVOT_Y):
+        self.pivot_y = pivot_y
         self.w0, self.h0 = round(crop_w * height / crop_h), height
         lw, lh = Image.new("L", (self.w0, self.h0)).rotate(LEAN_DEG, expand=True).size
         self.legacy = (lw + 2 * PAD, lh + 2 * PAD)
@@ -771,7 +798,7 @@ class _Stage:
 
     def pose(self, im: Image.Image, pose: Pose, rest_rot: float) -> Image.Image:
         W, H = self.size
-        px, py = self.w0 / 2, self.h0 * PIVOT_Y
+        px, py = self.w0 / 2, self.h0 * self.pivot_y
 
         def rotate(deg: float, x: float, y: float) -> tuple[float, float]:   # ccw on screen
             t = math.radians(deg)
@@ -926,6 +953,28 @@ def act(show: Appearance, manifest: dict, voiceover: Path, faces: dict[int, tupl
     return Act(vis, lid, gaze, fc, poses, [bool(x > 0.002) for x in p])
 
 
+def bird_beak(a: Act, show: Appearance, manifest: dict, voiceover: Path) -> list[int]:
+    """The budgie's mouth for an appearance staged by ``act``: 0 closed / 1 half / 2 wide, open
+    only inside the words Whisper heard. The laugh keeps the mouth it owns on the cat, as beak
+    levels; a deadpan stare is shut."""
+    n = len(a.vis)
+    beak = [0] * n
+    by_id = {int(p["id"]): p for p in manifest["phrases"]}
+    sr = 48000                                    # a whole number of samples per frame
+    for k in show.phrases:
+        p = by_id[k]
+        audio = voiceover / (p.get("audioFile") or f"phrase-{k:02d}.mp3")
+        sub = phrase_beak(_words(voiceover, k), _phrase_audio(audio, sr) if audio.exists() else None,
+                          sr, n, round((float(p["start"]) - show.start) * FPS))
+        beak = [max(x, y) for x, y in zip(beak, sub)]
+    for j, f in enumerate(a.face):
+        if f in GESTURES:
+            beak[j] = BIRD_LAUGH[a.vis[j]]
+        elif f == "deadpan":
+            beak[j] = 0
+    return beak
+
+
 # Frames are rendered in worker processes, each with its own copy of the art (built once).
 _ART: dict = {}
 
@@ -939,11 +988,16 @@ def _boil_fields(h: int, w: int) -> list[list[np.ndarray]]:
     return fields
 
 
-def _art_init(geometry: str, height: int) -> None:
+def _art_init(geometry: str, height: int, character: str = "cat") -> None:
+    if character == "parraleak":
+        rig = load_rig(Path(geometry))
+        _ART.update(rig=rig, stage=_Stage(*rig.base.size, height, BIRD_PIVOT_Y), draw=_drawn_bird)
+        _drawn_bird.cache_clear()
+        return
     sprites = build_sprites(Path(geometry))
     h, w = sprites.plate.shape[:2]
     _ART.update(sprites=sprites, fields=_boil_fields(h, w), grid=np.mgrid[0:h, 0:w],
-                stage=_Stage(w, h, height))
+                stage=_Stage(w, h, height), draw=_drawn)
     _drawn.cache_clear()
 
 
@@ -957,19 +1011,25 @@ def _drawn(vis: str, lid: str, gaze: float, pupil: str, scale: float, boil: int)
     return _ART["stage"].scaled(img)
 
 
+@lru_cache(maxsize=96)
+def _drawn_bird(beak: int, lid: float, eye_scale: float, mirrored: bool) -> Image.Image:
+    img = np.asarray(compose_bird(_ART["rig"], beak, lid, eye_scale, round_lid=True))
+    return _ART["stage"].scaled(img[:, ::-1].copy() if mirrored else img)
+
+
 def _render_batch(batch: list[tuple[str, str, tuple, Pose]], frames_dir: str) -> int:
     for name, side, key, pose in batch:
         rest = LEAN_DEG if side == "right" else -LEAN_DEG
-        _ART["stage"].pose(_drawn(*key), pose, rest).save(Path(frames_dir) / name, compress_level=1)
+        _ART["stage"].pose(_ART["draw"](*key), pose, rest).save(Path(frames_dir) / name, compress_level=1)
     return len(batch)
 
 
 def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geometry: Path,
-                  output: Path, height_frac: float = 0.42, cut_frac: float = 0.16,
+                  output: Path, height_frac: float = 0.42, cut_frac: float | None = None,
                   faces: dict | None = None,
                   blocked: list[tuple[float, float]] | None = None,
-                  watch: list[Watch] | None = None) -> Path:
-    """Overlay the talking cat on ``video`` for each group of phrases. ``faces`` is the cards
+                  watch: list[Watch] | None = None, character: str = "cat") -> Path:
+    """Overlay the talking mascot (``character``: the cat, or the budgie "parraleak") on ``video`` for each group of phrases. ``faces`` is the cards
     file's ``mascot.faces``: {"<phrase id>": "wide@<word>" | "squint@<word>" | "deadpan"
     | "laugh@<word>"}. ``watch`` (``watch_spans``): the meme shots the cat watches, quiet, in
     the frame's free band, on its own overlay stream.
@@ -977,6 +1037,13 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
     Plan first (every frame named by a hash of what it shows), then skip everything if the
     overlay is cached; otherwise render the frames in parallel, overlay, and drop the frames:
     they are derived, a few hundred MB per video, and cheap to make again."""
+    if character not in CHARACTERS:
+        raise ValueError(f"mascot character {character!r}: expected one of {tuple(CHARACTERS)}")
+    bird = character == "parraleak"
+    drawing_key = "sprite" if bird else "drawing"
+    geo = json.loads(geometry.read_text())
+    if drawing_key not in geo:
+        raise ValueError(f"{geometry} is not the geometry of {character!r} (no \"{drawing_key}\")")
     manifest = json.loads((voiceover / "manifest.json").read_text())
     face_of = parse_faces(faces)
     watch = watch or []
@@ -984,9 +1051,13 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
                         deadpan=frozenset(k for k, (f, _) in face_of.items() if f == "deadpan"),
                         until={k: gesture_start(_words(voiceover, k), at) + len(gesture(f)) / FPS
                                for k, (f, at) in face_of.items() if f in GESTURES})
+    mute = [k for k in sorted(face_of) if bird and k in {i for s in shows for i in s.phrases}
+            and not _words(voiceover, k)]
+    if mute:
+        raise ValueError(f"mascot faces for phrases {mute}: their transcripts have no words to place them on")
     stray = set(face_of) - {k for s in shows for k in s.phrases}
     if stray:
-        raise ValueError(f"mascot faces for phrases {sorted(stray)} the cat does not speak")
+        raise ValueError(f"mascot faces for phrases {sorted(stray)} the {'bird' if bird else 'cat'} does not speak")
     if blocked:
         on_receipt = faces_on_receipts(manifest, face_of, lambda k: _words(voiceover, k), blocked)
         if on_receipt:
@@ -1002,21 +1073,35 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
     if vh > vw:  # portrait: one side, see placement()
         shows = [replace(s, side="left") for s in shows]
 
-    sprites = build_sprites(geometry)
-    bad = registration_ok(sprites)
-    if bad:
-        raise RuntimeError(f"mouths {bad} change pixels outside the mouth box")
-    H, W = sprites.plate.shape[:2]
-    stage = _Stage(W, H, height)
+    drawn_h = height                              # the whole drawing; ``height`` is the head's
+    if bird:
+        layout = BIRD["portrait" if vh > vw else "landscape"]
+        drawn_h = round(height * layout.size)
+        cut_frac = layout.cut_frac if cut_frac is None else cut_frac
+        stage = _Stage(*load_rig(geometry).base.size, drawn_h, BIRD_PIVOT_Y)
+    else:
+        cut_frac = 0.16 if cut_frac is None else cut_frac
+        sprites = build_sprites(geometry)
+        bad = registration_ok(sprites)
+        if bad:
+            raise RuntimeError(f"mouths {bad} change pixels outside the mouth box")
+        H, W = sprites.plate.shape[:2]
+        stage = _Stage(W, H, height)
     pw, ph = stage.legacy
     # Two caption lines of the fill layout (Fontsize 0.055 w, 1.3 line height) stay clear.
     where = placement(vw, vh, pw, ph, cut_frac,
                       caption_px=SUBTITLE_LINES * round(round(vw * 0.055) * 1.3))
     axis = where["axis"]
     travel = ph if axis == "y" else pw
-    drawing = geometry.parent / json.loads(geometry.read_text())["drawing"]
+    if bird:
+        where["x_right"] += round(pw * layout.aside)
+        where["x_left"] -= round(pw * layout.aside)
+        # Only the part inside the frame has to leave it; the spring overshoots in proportion.
+        travel = vh - where["y"] if axis == "y" else pw + where["x_left"]
+    drawing = geometry.parent / geo[drawing_key]
     art = hashlib.sha1(geometry.read_bytes() + drawing.read_bytes()
-                       + repr((RENDER_VERSION, stage.size, height)).encode()).hexdigest()[:12]
+                       + repr((character, RENDER_VERSION, BIRD_VERSION, stage.size, drawn_h) if bird
+                              else (RENDER_VERSION, stage.size, height)).encode()).hexdigest()[:12]
 
     todo: dict[str, tuple[str, tuple, Pose]] = {}
 
@@ -1044,11 +1129,16 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
                 put(blank, f0 - t_frames)
             n = f1 - f0
             a = act(show, manifest, voiceover, face_of, n, side, axis, travel, height)
+            beak = bird_beak(a, show, manifest, voiceover) if bird else []
             for j in range(n):
                 if not a.visible[j]:
                     put(blank)
                     continue
                 wide = a.face[j] == "wide"
+                if bird:
+                    key = (beak[j], BIRD_LID[a.lid[j]], BIRD_WIDE_EYE if wide else 1.0, side == "left")
+                    put(frame(side, key, a.poses[j]))
+                    continue
                 key = (a.vis[j], a.lid[j], -sign * GAZE_PX * a.gaze[j],
                        "round" if wide else "slit", WIDE_EYES if wide else 1.0,
                        (j // BOIL_EVERY) % BOIL_FRAMES)
@@ -1069,6 +1159,8 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
         sv = probe_video(w.src)
         spots.append(watch_placement(vw, vh, pw, ph, w.pos, int(sv["width"]), int(sv["height"]),
                                      cut_frac))
+        if bird and axis == "y":                  # 16:9: the same corner as its talking self
+            spots[-1] |= {"x": where["x_left"], "travel": travel}
     if len({repr(sp) for sp in spots}) > 1:
         raise ValueError(f"the watched memes need different places for the cat {spots}: one per video for now")
     if watch:
@@ -1092,8 +1184,9 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
                 if not a.visible[j]:
                     wput(blank)
                     continue
-                key = (a.vis[j], a.lid[j], GAZE_PX * a.gaze[j], "slit", 1.0,
-                       (j // BOIL_EVERY) % BOIL_FRAMES)
+                key = ((0, BIRD_LID[a.lid[j]], 1.0, True) if bird else
+                       (a.vis[j], a.lid[j], GAZE_PX * a.gaze[j], "slit", 1.0,
+                        (j // BOIL_EVERY) % BOIL_FRAMES))
                 wput(frame("left", key, a.poses[j]))
             t_frames = f1
         if total_frames > t_frames:
@@ -1140,11 +1233,12 @@ def render_mascot(*, video: Path, voiceover: Path, groups: list[list[int]], geom
                   key=lambda job: job[2])        # same face together: the worker's cache hits
     workers = min(os.cpu_count() or 1, 8)
     if len(jobs) < 200 or workers == 1:
-        _art_init(str(geometry), height)
+        _art_init(str(geometry), drawn_h, character)
         _render_batch(jobs, str(frames_dir))
     else:
         size = math.ceil(len(jobs) / (workers * 3))
-        with ProcessPoolExecutor(workers, initializer=_art_init, initargs=(str(geometry), height)) as pool:
+        with ProcessPoolExecutor(workers, initializer=_art_init,
+                                 initargs=(str(geometry), drawn_h, character)) as pool:
             list(pool.map(_render_batch, [jobs[i:i + size] for i in range(0, len(jobs), size)],
                           [str(frames_dir)] * math.ceil(len(jobs) / size)))
     cached_run(args, inputs=inputs, output=output, cache_dir=work, cache_key="overlay")
